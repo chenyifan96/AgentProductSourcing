@@ -5,6 +5,7 @@ description = "多平台选品侦察 Agent（淘宝/拼多多/闲鱼跨平台套
 requires-python = ">=3.11"
 dependencies = [
     "pyyaml>=6.0",
+    "openai>=1.40",
 ]
 
 [project.optional-dependencies]

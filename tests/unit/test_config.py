@@ -58,8 +58,11 @@ class TestDefaults:
         assert cfg["quality"]["f1_target"] == 0.85
         assert cfg["demo"]["min_products"] == 400
         assert cfg["demo"]["min_categories"] == 8
-        assert cfg["llm"]["judge_model"] == "deepseek-v3"
-        assert cfg["llm"]["extract_model"] == "deepseek-chat"
+        assert cfg["llm"]["provider"] == "deepseek"
+        assert cfg["llm"]["base_url"] == "https://api.deepseek.com"
+        assert cfg["llm"]["api_key_env"] == "DEEP_SEEK_API_KEY"
+        assert cfg["llm"]["judge_model"] == "deepseek-v4-pro"
+        assert cfg["llm"]["extract_model"] == "deepseek-flash"
         assert cfg["llm"]["budget_per_run"] == 10.0
 
 

@@ -101,18 +101,17 @@ AgentProductSourcing/
 - [ ] 先行测试：同图距离≈0、改图（T3 变体）距离≤10；文本向量近邻返回同款族优先
 - [ ] 评测项：改图变体的粗召回率 ≥ 0.9（用 ground truth 验证）
 
-### T6 ☐ LLM Provider 抽象与属性抽取
+### T6 ☐ DeepSeek 客户端（真实调用）与属性抽取
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
-| FR-W5；FR-M1（属性信号） | T1, T2 | ① TDD（合同测试，mock LLM） | 1.5h |
+| FR-W5；FR-M1（属性信号）；NFR-3/5/7 | T1, T2 | ① TDD（边界行为注入假响应）+ 真实 API 冒烟 | 1.5h |
 
-- [ ] provider 抽象：judge/extract 双档模型、temperature=0、成本/token 记录
+- [ ] **真实 DeepSeek 客户端**：OpenAI 兼容协议，base_url / 模型名 / api_key_env 均可配（config.yaml llm 段）；temperature=0；token/成本记录；密钥仅从环境变量 `DEEP_SEEK_API_KEY` 读取（支持 .env 文件，NFR-7）
 - [ ] JSON Schema 校验 + 失败重试 ≤2 + 保守降级（解析失败→null 字段，不抛出）
 - [ ] SpecExtractor prompt（技术方案 4.2.4）+ 解析层
-- [ ] 先行测试（mock LLM 返回固定文本）：
-  - `test_schema_valid`：合法 JSON→结构化对象
-  - `test_retry_then_fallback`：两次坏输出→降级 null 且不抛异常（FR-W5）
-  - `test_retry_success`：第一次坏、第二次好→成功且计数 2 次
+- [ ] 测试：
+  - 边界行为（坏 JSON→重试→降级等）**注入假响应触发**——离线、确定、不依赖网络；真实客户端是默认实现，非两阶段
+  - 真实 API 小样本冒烟：连通性 / deepseek-v4 模型名有效 / 温度 0 输出
   - `test_extract_no_guess`：模糊标题→null 字段而非猜测值
   - `test_cost_recorded`：每次调用 token/成本入日志（支撑 FR-W7）
 
@@ -212,13 +211,13 @@ AgentProductSourcing/
 - [ ] 报告章节：Top-N 机会（方案卡片）/ 被否决清单及原因 / 证据不足放弃清单 / 数据缺口 / 失败清单 / 运行摘要（含成本）
 - [ ] 验收：FR-A2 故障注入场景下报告呈现平台缺口
 
-### T12.5 ☐ LLM Provider 真实接入与配置
+### T12.5 ☐ LLM 批量冒烟与成本核算
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
 | NFR-3, NFR-5, NFR-7 | T6 | ③ 冒烟 | 1h |
 
-- [ ] 真实 API 接入（密钥仅环境变量，NFR-7）；温度 0 复跑一致性抽查（NFR-5）
-- [ ] 冒烟：真实 LLM 跑通 20 商品小数据集，成本核算 ≤ 预算（NFR-3）
+- [ ] 真实 API（T6 已接入）跑 20 商品小数据集：输出质量抽查 + 成本核算 ≤ 预算（NFR-3）
+- [ ] 温度 0 复跑一致性抽查（NFR-5）
 
 ## Phase M5：Dashboard（预估 6h）
 

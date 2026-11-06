@@ -51,8 +51,11 @@ demo:                                   # FR-E2：模拟数据集构成下限
   min_products: 400
   min_categories: 8
 
-llm:                                    # 模型档位（NFR-3 分档调用）
-  judge_model: "deepseek-v3"             # 终审/方案生成（强档）
-  extract_model: "deepseek-chat"         # 属性抽取（批量低档）
+llm:                                    # 大模型配置（OpenAI 兼容协议，2026-11-06 实测两模型名有效）
+  provider: "deepseek"
+  base_url: "https://api.deepseek.com"
+  api_key_env: "DEEP_SEEK_API_KEY"      # NFR-7：密钥仅环境变量（支持 .env 文件加载）
+  judge_model: "deepseek-v4-pro"         # 终审/方案生成（强档）
+  extract_model: "deepseek-flash"        # 属性抽取（批量，低档快）
   temperature: 0.0                       # NFR-5：确定性输出
   budget_per_run: 10.0                   # NFR-3：单次运行 LLM 成本预算（元）

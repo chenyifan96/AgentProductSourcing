@@ -251,7 +251,7 @@
 |---|---|---|---|
 | Q1 | 平台费率精确取值（类目级佣金） | 利润精度 | P0 用附录 A 示例费率并标记假设；P1 对齐官方最新费率 |
 | Q2 | 品牌词库种子规模与来源 | 品牌风险召回 | P0 内置 100+ 知名商标及变体，支持热更新 |
-| Q3 | LLM 供应商最终选择（成本/中文能力权衡） | NFR-3/5 | Plan 已做 provider 抽象，配置切换 |
+| Q3 | LLM 供应商最终选择（成本/中文能力权衡） | NFR-3/5 | **已决策（2026-11-06）**：DeepSeek，密钥仅走环境变量 `DEEP_SEEK_API_KEY`；实测 API 无 `deepseek-v4` 模型名，可用为 `deepseek-v4-pro`（终审/方案，强档）与 `deepseek-flash`（批量抽取，低档）——恰与 NFR-3 分档一致；开发即接真实 API，重试/降级等边界测试用注入假响应（离线确定），不做 mock-first 两阶段 |
 | Q4 | 闲鱼卖家资质的等价指标口径 | FR-R5 | 适配器映射方案已定，指标阈值待实测校准 |
 | Q5 | 非确定性 LLM 输出与「可复现」的边界 | NFR-5 | 温度=0 + 结果留存审计；如仍不稳定，降级为「结论分布可复现」 |
 
@@ -295,4 +295,10 @@ quality:                                              # G1 / FR-M7
 demo:                                                 # FR-E2
   min_products: 400
   min_categories: 8
+llm:                                                  # 供应商决策见 Q3（DeepSeek）
+  provider: "deepseek"
+  base_url: "https://api.deepseek.com"
+  api_key_env: "DEEP_SEEK_API_KEY"                    # NFR-7
+  judge_model: "deepseek-v4-pro"                      # 终审/方案（强档）
+  extract_model: "deepseek-flash"                     # 批量抽取（低档）
 ```
