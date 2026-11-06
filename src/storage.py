@@ -1,0 +1,231 @@
+"""SQLite 存储层：product / match_pair / opportunity 三表 DAO（技术方案第 6 章）。
+
+相对方案 SQL 的两处增量：
+- product 增加 extra 列（4.1 Product Schema 含平台附加信息，第 6 章表结构遗漏）；
+- product 增加标注列 gt_group_id / gt_tags（FR-M7/M8 评测需要，由模拟数据生成器写入）。
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+from src.models import CostItem, MatchPair, Opportunity, Product, Seller
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS product (
+  product_id  TEXT PRIMARY KEY,
+  platform    TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  price       REAL NOT NULL,
+  images      TEXT,
+  specs       TEXT,
+  seller      TEXT,
+  category    TEXT,
+  extra       TEXT,
+  source      TEXT,
+  crawl_time  TIMESTAMP,
+  img_emb     BLOB,
+  txt_emb     BLOB,
+  phash       TEXT,
+  gt_group_id TEXT,
+  gt_tags     TEXT
+);
+CREATE TABLE IF NOT EXISTS match_pair (
+  pair_id      TEXT PRIMARY KEY,
+  src_id       TEXT NOT NULL,
+  dst_id       TEXT NOT NULL,
+  sim_img      REAL, sim_txt REAL, sim_attr REAL,
+  sim_final    REAL,
+  verdict      TEXT,
+  confidence   REAL,
+  judge_reason TEXT,
+  status       TEXT
+);
+CREATE TABLE IF NOT EXISTS opportunity (
+  opp_id             TEXT PRIMARY KEY,
+  pair_id            TEXT NOT NULL,
+  src_product_id     TEXT NOT NULL,
+  dst_product_id     TEXT NOT NULL,
+  sell_price         REAL,
+  cost_items         TEXT,
+  gross_profit       REAL,
+  margin             REAL,
+  est_monthly_sales  INTEGER,
+  est_monthly_profit REAL,
+  risk_score         REAL,
+  risk_detail        TEXT,
+  score              REAL,
+  score_factors      TEXT,
+  strategy           TEXT,
+  plan_md            TEXT,
+  created_at         TIMESTAMP
+);
+"""
+
+
+def _dumps(x) -> str | None:
+    return json.dumps(x, ensure_ascii=False) if x is not None else None
+
+
+def _loads(s: str | None):
+    return json.loads(s) if s else None
+
+
+class Storage:
+    def __init__(self, path: Path | str):
+        self.conn = sqlite3.connect(str(path))
+        self.conn.row_factory = sqlite3.Row
+
+    def init_schema(self) -> None:
+        self.conn.executescript(_SCHEMA)
+        self.conn.commit()
+
+    # ---------- product ----------
+
+    def upsert_products(self, products: list[Product]) -> None:
+        for p in products:
+            self.conn.execute(
+                """INSERT INTO product (product_id, platform, title, price, images, specs,
+                                        seller, category, extra, source, crawl_time,
+                                        img_emb, txt_emb, phash, gt_group_id, gt_tags)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(product_id) DO UPDATE SET
+                     platform=excluded.platform, title=excluded.title, price=excluded.price,
+                     images=excluded.images, specs=excluded.specs, seller=excluded.seller,
+                     category=excluded.category, extra=excluded.extra, source=excluded.source,
+                     crawl_time=excluded.crawl_time, img_emb=excluded.img_emb,
+                     txt_emb=excluded.txt_emb, phash=excluded.phash,
+                     gt_group_id=excluded.gt_group_id, gt_tags=excluded.gt_tags""",
+                (
+                    p.product_id, p.platform, p.title, p.price,
+                    _dumps(p.images), _dumps(p.specs),
+                    _dumps(p.seller.__dict__) if p.seller else None,
+                    p.category, _dumps(p.extra), p.source, p.crawl_time,
+                    p.img_emb, p.txt_emb, p.phash, p.gt_group_id, _dumps(p.gt_tags),
+                ),
+            )
+        self.conn.commit()
+
+    def get_products(
+        self, platform: str | None = None, category: str | None = None
+    ) -> list[Product]:
+        q, args = "SELECT * FROM product WHERE 1=1", []
+        if platform:
+            q += " AND platform=?"
+            args.append(platform)
+        if category:
+            q += " AND category=?"
+            args.append(category)
+        return [self._row_to_product(r) for r in self.conn.execute(q, args)]
+
+    @staticmethod
+    def _row_to_product(r: sqlite3.Row) -> Product:
+        seller_raw = _loads(r["seller"])
+        return Product(
+            product_id=r["product_id"], platform=r["platform"], title=r["title"],
+            price=r["price"], images=_loads(r["images"]) or [],
+            specs=_loads(r["specs"]),
+            seller=Seller(**seller_raw) if seller_raw else None,
+            category=r["category"] or "", extra=_loads(r["extra"]) or {},
+            source=r["source"] or "mock", crawl_time=r["crawl_time"] or "",
+            phash=r["phash"], img_emb=r["img_emb"], txt_emb=r["txt_emb"],
+            gt_group_id=r["gt_group_id"], gt_tags=_loads(r["gt_tags"]) or [],
+        )
+
+    # ---------- match_pair ----------
+
+    def upsert_pairs(self, pairs: list[MatchPair]) -> None:
+        for m in pairs:
+            self.conn.execute(
+                """INSERT INTO match_pair (pair_id, src_id, dst_id, sim_img, sim_txt,
+                                           sim_attr, sim_final, verdict, confidence,
+                                           judge_reason, status)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(pair_id) DO UPDATE SET
+                     src_id=excluded.src_id, dst_id=excluded.dst_id,
+                     sim_img=excluded.sim_img, sim_txt=excluded.sim_txt,
+                     sim_attr=excluded.sim_attr, sim_final=excluded.sim_final,
+                     verdict=excluded.verdict, confidence=excluded.confidence,
+                     judge_reason=excluded.judge_reason, status=excluded.status""",
+                (m.pair_id, m.src_id, m.dst_id, m.sim_img, m.sim_txt, m.sim_attr,
+                 m.sim_final, m.verdict, m.confidence, m.judge_reason, m.status),
+            )
+        self.conn.commit()
+
+    def get_pairs(self, status: str | None = None) -> list[MatchPair]:
+        q, args = "SELECT * FROM match_pair", []
+        if status:
+            q += " WHERE status=?"
+            args.append(status)
+        return [
+            MatchPair(
+                pair_id=r["pair_id"], src_id=r["src_id"], dst_id=r["dst_id"],
+                sim_img=r["sim_img"], sim_txt=r["sim_txt"], sim_attr=r["sim_attr"],
+                sim_final=r["sim_final"], verdict=r["verdict"],
+                confidence=r["confidence"], judge_reason=r["judge_reason"],
+                status=r["status"] or "pending",
+            )
+            for r in self.conn.execute(q, args)
+        ]
+
+    # ---------- opportunity ----------
+
+    def upsert_opportunities(self, opps: list[Opportunity]) -> None:
+        for o in opps:
+            self.conn.execute(
+                """INSERT INTO opportunity (opp_id, pair_id, src_product_id, dst_product_id,
+                                            sell_price, cost_items, gross_profit, margin,
+                                            est_monthly_sales, est_monthly_profit,
+                                            risk_score, risk_detail, score, score_factors,
+                                            strategy, plan_md, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(opp_id) DO UPDATE SET
+                     pair_id=excluded.pair_id, src_product_id=excluded.src_product_id,
+                     dst_product_id=excluded.dst_product_id, sell_price=excluded.sell_price,
+                     cost_items=excluded.cost_items, gross_profit=excluded.gross_profit,
+                     margin=excluded.margin,
+                     est_monthly_sales=excluded.est_monthly_sales,
+                     est_monthly_profit=excluded.est_monthly_profit,
+                     risk_score=excluded.risk_score, risk_detail=excluded.risk_detail,
+                     score=excluded.score, score_factors=excluded.score_factors,
+                     strategy=excluded.strategy, plan_md=excluded.plan_md,
+                     created_at=excluded.created_at""",
+                (o.opp_id, o.pair_id, o.src_product_id, o.dst_product_id,
+                 o.sell_price,
+                 _dumps([c.__dict__ for c in o.cost_items]),
+                 o.gross_profit, o.margin, o.est_monthly_sales, o.est_monthly_profit,
+                 o.risk_score, _dumps(o.risk_detail), o.score, _dumps(o.score_factors),
+                 o.strategy, o.plan_md, o.created_at),
+            )
+        self.conn.commit()
+
+    def get_opportunities(self, top_n: int | None = None) -> list[Opportunity]:
+        q = "SELECT * FROM opportunity ORDER BY score DESC"
+        if top_n:
+            q += " LIMIT ?"
+            rows = self.conn.execute(q, (top_n,)).fetchall()
+        else:
+            rows = self.conn.execute(q).fetchall()
+        return [self._row_to_opportunity(r) for r in rows]
+
+    @staticmethod
+    def _row_to_opportunity(r: sqlite3.Row) -> Opportunity:
+        items_raw = _loads(r["cost_items"]) or []
+        return Opportunity(
+            opp_id=r["opp_id"], pair_id=r["pair_id"],
+            src_product_id=r["src_product_id"], dst_product_id=r["dst_product_id"],
+            sell_price=r["sell_price"],
+            cost_items=[CostItem(**c) for c in items_raw],
+            gross_profit=r["gross_profit"], margin=r["margin"],
+            est_monthly_sales=r["est_monthly_sales"],
+            est_monthly_profit=r["est_monthly_profit"],
+            risk_score=r["risk_score"], risk_detail=_loads(r["risk_detail"]) or {},
+            score=r["score"], score_factors=_loads(r["score_factors"]) or {},
+            strategy=r["strategy"] or "", plan_md=r["plan_md"],
+            created_at=r["created_at"] or "",
+        )
+
+    def close(self) -> None:
+        self.conn.close()

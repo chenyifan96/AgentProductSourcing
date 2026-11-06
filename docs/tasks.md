@@ -53,14 +53,15 @@ AgentProductSourcing/
 - [x] 先行测试：`test_config_defaults`（附录 A 逐值断言）、`test_config_override`（外部覆盖生效）
   → 实际 11 个用例全绿（tests/unit/test_config.py，覆盖 TC-N2-01）
 
-### T2 ☐ 统一数据模型与存储层
+### T2 ☑ 统一数据模型与存储层
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
 | FR-A1（模型部分） | T1 | ① TDD | 1h |
 
-- [ ] `Product / MatchPair / Opportunity` dataclass（字段对齐技术方案第 6 章表结构）
-- [ ] SQLite 建表与读写 DAO；向量/指纹字段冗余存储
-- [ ] 先行测试：字段完整性、JSON 字段序列化往返、`assumption` 标记位存在于成本项结构（为 T8 预留）
+- [x] `Product / MatchPair / Opportunity` dataclass（字段对齐技术方案第 6 章表结构）
+- [x] SQLite 建表与读写 DAO；向量/指纹字段冗余存储
+- [x] 先行测试：字段完整性、JSON 字段序列化往返、`assumption` 标记位存在于成本项结构（为 T8 预留）
+  → 12 用例全绿（tests/unit/test_models.py，覆盖 TC-A1-04/05）
 
 ### T3 ☐ 模拟数据生成器
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
