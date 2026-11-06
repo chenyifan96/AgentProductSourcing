@@ -59,3 +59,6 @@ llm:                                    # 大模型配置（OpenAI 兼容协议�
   extract_model: "deepseek-flash"        # 属性抽取（批量，低档快）
   temperature: 0.0                       # NFR-5：确定性输出
   budget_per_run: 10.0                   # NFR-3：单次运行 LLM 成本预算（元）
+  pricing:                               # 每百万 token 牌价（元），近似值，预算核算用
+    deepseek-v4-pro: {in: 4.0, out: 16.0}
+    deepseek-flash: {in: 1.0, out: 2.0}

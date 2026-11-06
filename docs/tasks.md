@@ -115,19 +115,24 @@ AgentProductSourcing/
 > 3. 文本嵌入 = 标题+规格值拼接（`product_text`）：纯标题时族内 SEO 轮换噪声 > 族间规格差异（实测召回仅 0.857），拼接后 0.996——与真实系统将结构化属性拼入嵌入文本的做法一致。
 > 附带修订：T3 合成图改为照片式（渐变背景+大块柔化主体，贴近实拍检索难度）；品类规格选项池加宽（避免同品类 spec 组合碰撞）。
 
-### T6 ☐ DeepSeek 客户端（真实调用）与属性抽取
+### T6 ☑ DeepSeek 客户端（真实调用）与属性抽取
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
 | FR-W5；FR-M1（属性信号）；NFR-3/5/7 | T1, T2 | ① TDD（边界行为注入假响应）+ 真实 API 冒烟 | 1.5h |
 
-- [ ] **真实 DeepSeek 客户端**：OpenAI 兼容协议，base_url / 模型名 / api_key_env 均可配（config.yaml llm 段）；temperature=0；token/成本记录；密钥仅从环境变量 `DEEP_SEEK_API_KEY` 读取（支持 .env 文件，NFR-7）
-- [ ] JSON Schema 校验 + 失败重试 ≤2 + 保守降级（解析失败→null 字段，不抛出）
-- [ ] SpecExtractor prompt（技术方案 4.2.4）+ 解析层
-- [ ] 测试：
+- [x] **真实 DeepSeek 客户端**：OpenAI 兼容协议，base_url / 模型名 / api_key_env 均可配（config.yaml llm 段）；temperature=0；token/成本记录；密钥仅从环境变量 `DEEP_SEEK_API_KEY` 读取（支持 .env 文件，NFR-7）
+- [x] JSON Schema 校验 + 失败重试 ≤2 + 保守降级（解析失败→null 字段，不抛出）
+- [x] SpecExtractor prompt（技术方案 4.2.4）+ 解析层
+- [x] 测试：
   - 边界行为（坏 JSON→重试→降级等）**注入假响应触发**——离线、确定、不依赖网络；真实客户端是默认实现，非两阶段
   - 真实 API 小样本冒烟：连通性 / deepseek-v4 模型名有效 / 温度 0 输出
   - `test_extract_no_guess`：模糊标题→null 字段而非猜测值
   - `test_cost_recorded`：每次调用 token/成本入日志（支撑 FR-W7）
+
+> 完成：`tests/unit/test_llm.py` 20 离线边界用例 + `test_llm_smoke.py` 3 真实 API 用例全绿。
+> 真实冒烟实测：flash 抽取「膳魔师 500ml 316不锈钢黑色保温杯」→ brand=膳魔师/capacity=500ml 正确；v4-pro JSON 终审连通；token/成本入账。
+> 踩坑修复：DeepSeek `json_object` 模式要求 prompt 含 "json" 字样否则 400——客户端已加 `_ensure_json_hint` 自动兜底（含边界测试）。
+> 成本记账：pricing 表进 config（v4-pro ¥4/16、flash ¥1/2 每百万 token，近似牌价）；`cost_total`/`over_budget`/`cost_log` 支撑 T12.5 预算核算与 FR-W7 汇报。SpecExtractor 同标题缓存去重计费。
 
 ### T7 ☐ 匹配漏斗（技术核心）
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
