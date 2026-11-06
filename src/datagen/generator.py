@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import itertools
 import random
 import statistics
 from collections import Counter
@@ -27,9 +28,9 @@ PREFIXES = ["【厂家直供】", "【包邮秒发】", "【现货直发】", "�
 SUFFIXES = ["现货运费险", "七天无理由", "仓库直发", "拍下秒发", "正品保障"]
 
 CATEGORY_DEFS: dict[str, dict] = {
-    "保温杯": dict(base=(15, 60), specs={"capacity": ["300ml", "350ml", "500ml", "650ml", "750ml"], "material": ["201不锈钢", "304不锈钢", "316不锈钢", "钛"], "color": ["黑色", "白色", "蓝色", "粉色", "绿色"]}, syn=["保温杯", "焖茶杯", "真空水杯"], hard="capacity"),
+    "保温杯": dict(base=(15, 60), specs={"capacity": ["300ml", "350ml", "500ml", "650ml", "750ml"], "material": ["201不锈钢", "304不锈钢", "316不锈钢", "钛"], "shape": ["直身", "圆润", "带提手"], "color": ["黑色", "白色", "蓝色", "粉色", "绿色"]}, syn=["保温杯", "焖茶杯", "真空水杯"], hard="capacity"),
     "数据线": dict(base=(5, 25), specs={"length": ["0.5米", "1米", "1.5米", "2米", "3米"], "interface": ["Type-C", "Lightning", "USB-A", "双Type-C"], "快充": ["18W", "20W", "66W", "100W", "120W"]}, syn=["数据线", "充电线", "编织线"], hard="interface"),
-    "收纳盒": dict(base=(10, 45), specs={"层数": ["1层", "2层", "3层", "4层", "5层"], "材质": ["塑料", "竹制", "帆布", "亚克力"], "场景": ["桌面", "抽屉", "车载", "浴室"]}, syn=["收纳盒", "整理箱", "置物箱"], hard="层数"),
+    "收纳盒": dict(base=(10, 45), specs={"层数": ["1层", "2层", "3层", "4层", "5层"], "材质": ["塑料", "竹制", "帆布", "亚克力"], "容量": ["5L", "10L", "20L", "35L"], "场景": ["桌面", "抽屉", "车载", "浴室"]}, syn=["收纳盒", "整理箱", "置物箱"], hard="层数"),
     "手机壳": dict(base=(8, 35), specs={"model": ["iPhone13", "iPhone14", "iPhone15", "iPhone16", "华为Mate60", "华为Mate70", "小米14", "小米15"], "材质": ["液态硅胶", "磨砂壳", "凯夫拉", "皮革"], "工艺": ["纯色", "渐变", "插画"]}, syn=["手机壳", "保护壳", "防摔壳"], hard="model"),
     "蓝牙耳机": dict(base=(30, 120), specs={"version": ["蓝牙5.2", "蓝牙5.3", "蓝牙5.4"], "类型": ["入耳式", "半入耳", "骨传导", "头戴式"], "续航": ["20小时", "30小时", "40小时", "60小时"]}, syn=["蓝牙耳机", "无线耳机", "运动耳麦"], hard="类型"),
     "充电器": dict(base=(15, 70), specs={"power": ["20W", "30W", "33W", "45W", "67W", "100W", "120W"], "port": ["单口", "双口", "三口"], "协议": ["PD", "QC", "PPS"]}, syn=["充电器", "快充头", "氮化镓充电器"], hard="power"),
@@ -53,12 +54,13 @@ class Dataset:
     meta: dict = field(default_factory=dict)
 
 
-def _build_title(rng: random.Random, specs: dict, syns: list[str], idx: int) -> str:
+def _build_title(rng: random.Random, specs: dict, noun: str, idx: int) -> str:
+    """同款族内品名固定、只轮换 SEO 前后缀（真实平台改写方式）；
+    品类同义词（焖茶杯/真空水杯）只出现在不同款之间。"""
     prefix = PREFIXES[idx % len(PREFIXES)]
     suffix = SUFFIXES[(idx * 3) % len(SUFFIXES)]
-    syn = syns[idx % len(syns)]
     spec_str = " ".join(str(v) for v in specs.values())
-    return f"{prefix}{spec_str}{syn} {suffix}"
+    return f"{prefix}{spec_str}{noun} {suffix}"
 
 
 def _make_seller(rng: random.Random, platform: str, bad: bool = False) -> Seller:
@@ -135,15 +137,42 @@ def generate_dataset(
         return p
 
     for cat_idx, (cat, cdef) in enumerate(CATEGORY_DEFS.items()):
+        # 硬属性组合独占分配（颜色等软属性除外）：跨组必差 ≥1 硬属性 → 属性否决层可零成本
+        # 分离真同款与不同款——ground truth 从商品内容可学习（评测有效性前提）。
+        hard_names = [k for k in cdef["specs"] if k not in ("color", "颜色")]
+        color_key = "color" if "color" in cdef["specs"] else ("颜色" if "颜色" in cdef["specs"] else None)
+        color_pool = cdef["specs"].get(color_key, []) if color_key else []
+        all_combos = list(itertools.product(*(cdef["specs"][k] for k in hard_names)))
+        rng.shuffle(all_combos)
+        used_combos: set[tuple] = set()
+
+        def take_combo() -> tuple:
+            for combo in all_combos:
+                if combo not in used_combos:
+                    used_combos.add(combo)
+                    return combo
+            raise RuntimeError(f"{cat} 硬属性组合空间耗尽（请扩选项池）")
+
+        def full_specs(hard_combo: tuple, color: str) -> dict:
+            specs = dict(zip(hard_names, hard_combo))
+            if color_key:
+                specs[color_key] = color
+            return specs
+
+        noun = cdef["syn"][0]
+
         # —— 常规同款族 ×7 ——
         for fam in range(7):
-            fam_specs = {k: rng.choice(v) for k, v in cdef["specs"].items()}
+            hard_combo = take_combo()
+            multi_color = color_pool and rng.random() < 0.4  # 40% 多色族（FR-M3 评测来源）
+            fam_colors = rng.sample(color_pool, 2) if multi_color else [rng.choice(color_pool)] if color_pool else [None]
             base_price = rng.uniform(*cdef["base"])
             n = rng.randint(3, 5)
             fam_platforms = ["taobao", "pdd"] + (["xianyu"] if rng.random() < 0.6 else [])
             cluster = "high" if rng.random() < 0.25 else "low"
             gid = f"{cat}-fam{fam}"
             for idx in range(n):
+                fam_specs = full_specs(hard_combo, fam_colors[idx % len(fam_colors)])
                 plat = fam_platforms[idx % len(fam_platforms)]
                 lo, hi = PLATFORM_PRICE_FACTOR[plat]
                 price = base_price * rng.uniform(lo, hi) * rng.uniform(0.97, 1.03)
@@ -153,13 +182,14 @@ def generate_dataset(
                     tags.append("brand_risk")
                     brand_word = BRAND_VARIANT_WORDS[cat]
                 _add(cat, plat,
-                     _build_title(rng, fam_specs, cdef["syn"], idx) if not brand_word
-                     else f"{PREFIXES[idx % 6]}{brand_word} " + _build_title(rng, fam_specs, cdef["syn"], idx),
+                     _build_title(rng, fam_specs, noun, idx) if not brand_word
+                     else f"{PREFIXES[idx % 6]}{brand_word} " + _build_title(rng, fam_specs, noun, idx),
                      price, fam_specs, _make_seller(rng, plat), gid, tags, idx, cluster, brand_word)
 
         # —— 异常价族（前 6 品类）：8 淘宝密簇 + 1 拼多多钓鱼价 ——
         if cat_idx < 6:
-            fam_specs = {k: rng.choice(v) for k, v in cdef["specs"].items()}
+            hard_combo = take_combo()
+            fam_specs = full_specs(hard_combo, rng.choice(color_pool) if color_pool else None)
             base_price = rng.uniform(*cdef["base"])
             gid = f"{cat}-fam-anomaly"
             for idx in range(9):
@@ -170,34 +200,43 @@ def generate_dataset(
                     price = base_price * 0.30
                     tags = ["price_anomaly"]
                 _add(cat, "taobao" if idx < 8 else "pdd",
-                     _build_title(rng, fam_specs, cdef["syn"], idx),
+                     _build_title(rng, fam_specs, noun, idx),
                      price, fam_specs, _make_seller(rng, "taobao" if idx < 8 else "pdd"),
                      gid, tags, idx, "tight")
 
-        # —— 陷阱对 ×2：同品类同关键词、hard 属性不同 → 高相似非同款 ——
+        # —— 陷阱对 ×2：同硬组合仅 hard 属性不同 → 高相似非同款 ——
         for pair in range(2):
-            pair_specs_base = {k: rng.choice(v) for k, v in cdef["specs"].items()}
             hard = cdef["hard"]
-            v1, v2 = rng.sample(cdef["specs"][hard], 2)
+            hard_i = hard_names.index(hard)
+            base = take_combo()
+            variant = None
+            for v in cdef["specs"][hard]:
+                cand = base[:hard_i] + (v,) + base[hard_i + 1:]
+                if v != base[hard_i] and cand not in used_combos:
+                    variant = cand
+                    used_combos.add(cand)
+                    break
+            if variant is None:  # 组合空间不足时退化为重取基组
+                variant = take_combo()
             base_price = rng.uniform(*cdef["base"])
+            color = rng.choice(color_pool) if color_pool else None
             plat_pair = rng.sample(["taobao", "pdd", "xianyu"], 2)
-            for side, (plat, hard_val) in enumerate(zip(plat_pair, [v1, v2])):
-                specs = dict(pair_specs_base)
-                specs[hard] = hard_val
+            for side, (plat, combo) in enumerate(zip(plat_pair, [base, variant])):
+                specs = full_specs(combo, color)
                 _add(cat, plat,
-                     _build_title(rng, specs, cdef["syn"], side),
+                     _build_title(rng, specs, noun, side),
                      base_price * rng.uniform(0.95, 1.05),
                      specs, _make_seller(rng, plat),
                      f"{cat}-trap{pair}{'ab'[side]}", ["trap"], side, "low")
 
         # —— 独立填充品 ×15 ——
         for i in range(15):
-            specs = {k: rng.choice(v) for k, v in cdef["specs"].items()}
+            specs = full_specs(take_combo(), rng.choice(color_pool) if color_pool else None)
             plat = rng.choice(PLATFORMS)
             lo, hi = PLATFORM_PRICE_FACTOR[plat]
             bad = (i == 0 and cat_idx < 8)  # 每品类首个填充品注入劣质卖家
             _add(cat, plat,
-                 _build_title(rng, specs, cdef["syn"], i),
+                 _build_title(rng, specs, noun, i),
                  rng.uniform(*cdef["base"]) * rng.uniform(lo, hi),
                  specs, _make_seller(rng, plat, bad=bad),
                  f"{cat}-solo{i}", ["bad_seller"] if bad else [], i,
