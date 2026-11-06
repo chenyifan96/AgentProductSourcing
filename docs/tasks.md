@@ -42,15 +42,16 @@ AgentProductSourcing/
 
 ## Phase M2：工程骨架与模拟数据（预估 4h）
 
-### T1 ☐ 工程脚手架与配置加载
+### T1 ☑ 工程脚手架与配置加载
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
 | NFR-2 | — | ① TDD | 0.5h |
 
-- [ ] 目录结构、`pyproject.toml`、pytest 配置（三层 test path）
-- [ ] `config.yaml` 落地 spec 附录 A 全部默认参数
-- [ ] 配置加载器（缺省合并、类型校验）
-- [ ] 先行测试：`test_config_defaults`（附录 A 逐值断言）、`test_config_override`（外部覆盖生效）
+- [x] 目录结构、`pyproject.toml`、pytest 配置（三层 test path）
+- [x] `config.yaml` 落地 spec 附录 A 全部默认参数
+- [x] 配置加载器（缺省合并、类型校验）
+- [x] 先行测试：`test_config_defaults`（附录 A 逐值断言）、`test_config_override`（外部覆盖生效）
+  → 实际 11 个用例全绿（tests/unit/test_config.py，覆盖 TC-N2-01）
 
 ### T2 ☐ 统一数据模型与存储层
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |

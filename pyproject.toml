@@ -1,0 +1,15 @@
+[project]
+name = "product-sourcing-agent"
+version = "0.1.0"
+description = "多平台选品侦察 Agent（淘宝/拼多多/闲鱼跨平台套利机会发现，仅信息采集与分析）"
+requires-python = ">=3.11"
+dependencies = [
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

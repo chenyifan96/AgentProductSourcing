@@ -1,0 +1,58 @@
+# 多平台选品侦察 Agent 全局配置
+# 默认值 = spec.md 附录 A（需求组成部分）+ 技术方案附录 B（实现参数）
+# 修改本文件即生效，无需改代码（NFR-2）
+
+match:                                  # FR-M 组：同款匹配
+  weights: { img: 0.4, txt: 0.3, attr: 0.3 }     # 融合权重（和=1）
+  recall:                                # 粗召回/精排
+    top_k: 5
+    sim_final_min: 0.55
+    phash_hamming_max: 10               # plan 附录 B：粗召回图指纹距离上限
+  routing:                               # 置信度分档（FR-M4/5/6）
+    auto_confirm: 0.90
+    review_min: 0.70
+  trap_margin_band: [0.5, 0.7]           # FR-W2：补采触发带（sim_final 落此带且毛利>25%）
+
+profit:                                 # FR-P 组：利润计算
+  competitiveness_factor: 0.95           # FR-P2：中位价竞争力折价系数
+  packaging_cost: 1.0                    # 包装耗材 元/单
+  ad_rate_default: 0.05                  # 预计推广费率
+  payment_rate_default: 0.01             # 支付手续费率
+  new_seller_share: 0.3                  # FR-P5：新店月销份额假设
+  margin_critical_band: [0.05, 0.40]     # FR-P4：敏感度分析触发区间
+  sensitivity: { ad_rate_pp: 0.02, sell_price_pct: 0.10 }  # 扰动幅度
+
+risk:                                   # FR-R 组：风险评估
+  weights: { brand: 0.40, price: 0.35, seller: 0.25 }      # 综合分权重（和=1）
+  veto_threshold: 0.8                    # FR-R2：单项风险一票否决线
+  price:                                 # FR-R3/R4：价格异常检测
+    z_low: -2.0
+    p5_floor: true
+    cv_unstable: 0.3
+  grade_bands: { low: 0.3, high: 0.6 }   # FR-R7：低/中/高等级带宽
+
+strategy:                               # FR-O3/O4/O5：策略决策树
+  stockpile:
+    monthly_sales_min: 300
+    cv_max: 0.2
+    seller_risk_max: 0.3
+    first_batch_weeks: 2                 # 首批量=预估周销×该系数
+  dropship:
+    seller_risk_max: 0.5
+
+agent:                                  # FR-W 组：编排
+  max_recollect: 2                       # FR-W2：补充采集预算
+  llm_retry: 2                           # FR-W5：LLM 失败重试上限
+
+quality:                                # G1/FR-M7
+  f1_target: 0.85
+
+demo:                                   # FR-E2：模拟数据集构成下限
+  min_products: 400
+  min_categories: 8
+
+llm:                                    # 模型档位（NFR-3 分档调用）
+  judge_model: "deepseek-v3"             # 终审/方案生成（强档）
+  extract_model: "deepseek-chat"         # 属性抽取（批量低档）
+  temperature: 0.0                       # NFR-5：确定性输出
+  budget_per_run: 10.0                   # NFR-3：单次运行 LLM 成本预算（元）
