@@ -1,0 +1,304 @@
+# Tasks：多平台选品侦察 Agent 任务清单
+
+| 项 | 内容 |
+|---|---|
+| 上游工件 | spec.md（验收基准）+ 技术方案 v1.1（实现蓝图） |
+| 测试用例 | **全部测试用例的权威定义见 [test-plan.md](test-plan.md)（用例 ID：`TC-<FR>-<序号>`）**；本文档任务中出现的测试名均为其引用 |
+| 测试策略 | 三层：① 确定性核心=测试先行（TDD）② 统计性组件=评估驱动 ③ 集成/UI=写后冒烟 |
+| 里程碑映射 | 对应技术方案第 11 章 M2–M6（M0/M1 已完成：spec+plan） |
+| 状态图例 | ☐ 未开始 ｜ ◐ 进行中 ｜ ☑ 完成（DoD 达成） |
+
+## 0. 全局工程约定
+
+- **目录结构**（脚手架任务 T1 建立）：
+
+```
+AgentProductSourcing/
+├── config/
+│   ├── config.yaml        # spec 附录 A 全参数（唯一配置源）
+│   └── brand_db.txt       # 品牌词库种子
+├── src/
+│   ├── models.py          # Product / MatchPair / Opportunity
+│   ├── adapters/          # base.py（抽象）+ mock.py
+│   ├── datagen/           # 模拟数据生成器
+│   ├── matching/          # recall / embed / attrs / judge / funnel
+│   ├── engines/           # profit / risk / scoring / strategy
+│   ├── llm/               # provider（抽象）/ prompts / schemas
+│   ├── agent/             # graph / nodes / state
+│   ├── report/            # 报告生成
+│   └── run.py             # CLI 入口
+├── tests/
+│   ├── unit/              # ① 层：TDD，与实现同 PR 提交
+│   ├── eval/              # ② 层：标注集评测脚本
+│   └── integration/       # ③ 层：端到端冒烟
+├── data/                  # 生成的模拟数据集（gitignore）
+├── dashboard.py           # Streamlit 入口
+└── docs/                  # spec / plan / 本清单
+```
+
+- **三向追溯机制**：每个测试函数 docstring 首行标注 `FR-xx`；`pytest --collect-only -q` 即可导出「测试 ↔ FR」映射，配合本文档的「任务 ↔ FR」列实现 spec→task→test 全链追溯；
+- **TDD 纪律**（仅 ① 层）：测试文件先于实现提交；测试从失败开始（红）→ 最小实现（绿）→ 重构；
+- **DoD 通用判据**：本任务清单中的测试/评测项全绿 + 对应 FR 行为可演示 + 无未标记的 TODO。
+
+## Phase M2：工程骨架与模拟数据（预估 4h）
+
+### T1 ☐ 工程脚手架与配置加载
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| NFR-2 | — | ① TDD | 0.5h |
+
+- [ ] 目录结构、`pyproject.toml`、pytest 配置（三层 test path）
+- [ ] `config.yaml` 落地 spec 附录 A 全部默认参数
+- [ ] 配置加载器（缺省合并、类型校验）
+- [ ] 先行测试：`test_config_defaults`（附录 A 逐值断言）、`test_config_override`（外部覆盖生效）
+
+### T2 ☐ 统一数据模型与存储层
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-A1（模型部分） | T1 | ① TDD | 1h |
+
+- [ ] `Product / MatchPair / Opportunity` dataclass（字段对齐技术方案第 6 章表结构）
+- [ ] SQLite 建表与读写 DAO；向量/指纹字段冗余存储
+- [ ] 先行测试：字段完整性、JSON 字段序列化往返、`assumption` 标记位存在于成本项结构（为 T8 预留）
+
+### T3 ☐ 模拟数据生成器
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-E1, E2；FR-R4 数据来源；FR-A2 验证来源 | T2 | ① TDD（构成约束） | 2h |
+
+- [ ] 8 品类 × 3 平台 ≥400 商品；每品类 ≥3 同款族（标题改写/图片变体/平台价格带差异）
+- [ ] 每商品 7 期历史价格序列（低波动簇 CV<0.1 / 高波动簇 CV>0.4）
+- [ ] 风险注入：品牌变体词 ≥5、异常低价（z≤−2.5）≥5、劣质卖家 ≥5；每品类陷阱对 ≥2
+- [ ] ground truth 同步落库；`--seed` 确定性；`--fault-injection` 按比例丢弃平台商品
+- [ ] 先行测试：
+  - `test_seed_determinism`：同 seed 两次生成完全一致（FR-E1）
+  - `test_dataset_composition`：FR-E2 全部数量下限断言
+  - `test_price_history_clusters`：两簇 CV 落在设定区间（支撑 FR-R4）
+  - `test_fault_injection`：注入后缺口平台可识别（支撑 FR-A2）
+
+### T4 ☐ 平台适配器（Mock 实现）
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-A1, A4 | T2, T3 | ① TDD | 0.5h |
+
+- [ ] `PlatformAdapter` 抽象（search/normalize）；`MockAdapter` 读 T3 数据集
+- [ ] 数据质量约定实现：业务字段缺失→null；价格缺失→剔除并写 `failed_items`
+- [ ] 先行测试：
+  - `test_normalize_mapping`：平台原始字段→统一 schema 逐字段断言
+  - `test_missing_field_null`：规格缺失→`specs=null`，不编造（FR-A4）
+  - `test_price_missing_dropped`：价格缺失→进失败清单且不入商品池（FR-A4）
+  - `test_platform_gap_continue`：单平台为空→其余平台继续（FR-A2）
+
+## Phase M3：核心管线（预估 10h）
+
+### T5 ☐ 检索基建：pHash + 向量索引
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-A3 | T2, T3 | ① TDD + ② 召回率检查 | 1h |
+
+- [ ] pHash 计算与汉明距离；FAISS 双索引（图/文）+ 增量 add
+- [ ] 先行测试：同图距离≈0、改图（T3 变体）距离≤10；文本向量近邻返回同款族优先
+- [ ] 评测项：改图变体的粗召回率 ≥ 0.9（用 ground truth 验证）
+
+### T6 ☐ LLM Provider 抽象与属性抽取
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-W5；FR-M1（属性信号） | T1, T2 | ① TDD（合同测试，mock LLM） | 1.5h |
+
+- [ ] provider 抽象：judge/extract 双档模型、temperature=0、成本/token 记录
+- [ ] JSON Schema 校验 + 失败重试 ≤2 + 保守降级（解析失败→null 字段，不抛出）
+- [ ] SpecExtractor prompt（技术方案 4.2.4）+ 解析层
+- [ ] 先行测试（mock LLM 返回固定文本）：
+  - `test_schema_valid`：合法 JSON→结构化对象
+  - `test_retry_then_fallback`：两次坏输出→降级 null 且不抛异常（FR-W5）
+  - `test_retry_success`：第一次坏、第二次好→成功且计数 2 次
+  - `test_extract_no_guess`：模糊标题→null 字段而非猜测值
+  - `test_cost_recorded`：每次调用 token/成本入日志（支撑 FR-W7）
+
+### T7 ☐ 匹配漏斗（技术核心）
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-M1~M6, M8 | T5, T6 | ② 评估驱动 + ① 路由/属性层 TDD | 3h |
+
+- [ ] **评测脚本先行**：标注集上输出整体 P/R/F1 + trap-FPR（先建评测再实现）
+- [ ] 粗召回（类目∪关键词∪pHash）→ 向量精排（加权融合）→ 属性硬约束 → LLM 终审 → 置信度路由
+- [ ] 先行测试（确定性部分）：
+  - `test_attr_conflict_veto`：容量 500 vs 750 → different，无视高相似分（FR-M2）
+  - `test_color_only_same`：仅颜色不同 → same + 多色标记（FR-M3）
+  - `test_routing_boundaries`：0.90→auto；0.89→review；0.70→review；0.69→drop（FR-M4/5/6）
+- [ ] 评测验收：F1 ≥ 0.85（FR-M7）；trap-FPR ≤ 0.20（FR-M8，报告单独披露）
+- [ ] 权重调参记录：grid search 结果留档（技术方案 4.2.5）
+
+### T8 ☐ 利润计算引擎
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-P1~P5 | T2, T4 | ① TDD | 1.5h |
+
+- [ ] 竞争力定价（中位数×系数，样本留存）；7 项成本分解；月利估算
+- [ ] 先行测试：
+  - `test_profit_formula`：手工构造用例逐项断言（采购 19.9/售价 39.9/佣金 0.6%…→毛利精确值）
+  - `test_assumption_flag`：佣金率缺省→该成本项 `assumption=true`；显式传入→false（FR-P3）
+  - `test_median_sample_retained`：中位数样本集随结果落库（FR-P2）
+  - `test_monthly_sales_est`：月销=30 天销量×0.3，口径字段存在（FR-P5）
+  - `test_sensitivity_band`：毛利率 5%/40% 边界触发敏感度输出；带外不触发（FR-P4）
+
+### T9 ☐ 风险评估引擎
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-R1~R7 | T3（价格序列/词库样本）, T2 | ① TDD | 1.5h |
+
+- [ ] 品牌词库（100+ 种子+变体）命中检查（标题/属性；OCR 位预留）；价格统计检测；卖家资质规则；综合分与等级；veto 机制
+- [ ] 先行测试：
+  - `test_brand_hit_veto`：标题含「平替耐ke」→ R_brand=1.0 → 一票否决（FR-R1/R2）
+  - `test_veto_boundaries`：0.80→否决；0.79→不否决（FR-R2）
+  - `test_white_label_clean`：无品牌白牌→R_brand=0 不误杀（FR-R6）
+  - `test_price_anomaly`：z=−2.0→触发；−1.9→不触发；证据含分布数据（FR-R3）
+  - `test_cv_unstable`：高波动簇 CV>0.4→叠加风险；低波动簇→不叠加（FR-R4，用 T3 序列）
+  - `test_seller_score`：新店/高纠纷→高分；指标明细随结果输出（FR-R5）
+  - `test_risk_grade_bands`：0.29/0.30/0.6/0.61 四档边界（FR-R7）
+
+### T10 ☐ 机会评分与策略生成
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-O1~O6 | T8, T9 | ① TDD（决策树）| 1h |
+
+- [ ] 四因子评分（因子独立落库）；囤货/代发/观察决策树；执行清单要素模板
+- [ ] 先行测试：
+  - `test_strategy_stockpile`：月销 300/CV 0.2/R_seller 0.3 三条件全满足→囤货+首批量=周销×2（FR-O3）
+  - `test_strategy_dropship`：不满足囤货但 R_seller<0.5→代发+转囤货触发条件（FR-O4）
+  - `test_strategy_watch`：R_seller≥0.5→观察+不介入理由（FR-O5）
+  - `test_score_factor_persisted`：四因子独立可取回（FR-O1，NFR-1）
+  - `test_plan_checklist_elements`：清单六要素齐全（FR-O6）
+
+### T11 ☐ 匹配质量评测报告
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-M7, M8 | T7 | ② EVAL | 0.5h |
+
+- [ ] 评测输出：整体 P/R/F1 + trap-FPR + 分信号消融（可选）→ 写入结果库供 Dashboard 匹配页消费
+- [ ] 验收：T7 的 F1/trap-FPR 目标在完整数据集上复算通过
+
+## Phase M4：Agent 编排与报告（预估 6h）
+
+### T12 ☐ LangGraph 编排主干
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-W1, W4, W7；FR-O7 | T4~T11 | ③ 集成测试 | 2h |
+
+- [ ] 六节点 StateGraph + AgentState；StepLog（节点/耗时/IO 摘要/LLM 明细/成本汇总）；failed_items 汇总输出
+- [ ] `all_filtered` 边：全否决→仍出报告+否决原因清单（FR-O7）
+- [ ] 集成测试：
+  - `test_happy_path`：正常任务六节点依序执行，日志完整（FR-W1/W4）
+  - `test_all_filtered_report`：构造全高风险数据→报告含否决清单非空结果（FR-O7）
+  - `test_cost_summary`：运行结束成本汇总存在（FR-W7）
+  - `test_failed_items_reported`：注入失败样本→清单输出（NFR-4）
+
+### T13 ☐ 自纠错：补充采集分支
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-W2, W3 | T12, T6 | ① TDD（触发条件）+ ③ 集成 | 1.5h |
+
+- [ ] 触发判定（毛利>25% ∧ sim∈[0.5,0.7) ∧ 预算<2）；LLM 关键词改写；定向补采重匹配；dead_end 放弃清单
+- [ ] 先行测试：触发四条件边界组合（0.5/0.7、25%、预算 2 次耗尽）（FR-W2）
+- [ ] 集成测试：`test_dead_end_recorded` 预算耗尽→放弃清单入报告（FR-W3）
+
+### T14 ☐ 报告生成器
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-E6, E7；FR-A2（缺口呈现） | T12 | ③ 集成 + INSP | 1.5h |
+
+- [ ] MD/HTML 导出；首行「⚠️ 模拟数据 · 无真实交易」（FR-E7）
+- [ ] 报告章节：Top-N 机会（方案卡片）/ 被否决清单及原因 / 证据不足放弃清单 / 数据缺口 / 失败清单 / 运行摘要（含成本）
+- [ ] 验收：FR-A2 故障注入场景下报告呈现平台缺口
+
+### T12.5 ☐ LLM Provider 真实接入与配置
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| NFR-3, NFR-5, NFR-7 | T6 | ③ 冒烟 | 1h |
+
+- [ ] 真实 API 接入（密钥仅环境变量，NFR-7）；温度 0 复跑一致性抽查（NFR-5）
+- [ ] 冒烟：真实 LLM 跑通 20 商品小数据集，成本核算 ≤ 预算（NFR-3）
+
+## Phase M5：Dashboard（预估 6h）
+
+### T15 ☐ Streamlit 五页主体
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-E4, E7；NFR-1 | T11, T12, T14 | ③ 写后验收（DEMO） | 3h |
+
+- [ ] 全局横幅（FR-E7）；总览页（机会数/毛利率分布/风险分布/评分分布）
+- [ ] 机会页：Top-N 卡片，下钻成本明细（假设值打标）与风险证据（NFR-1，FR-O2）
+- [ ] 匹配页：F1 + trap-FPR + 评分四因子分解；轨迹页：节点时间线+token/成本；复核页见 T16
+- [ ] 验收：五页数据均从结果库直读，无演示硬编码
+
+### T16 ☐ HITL 复核回路
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-W6, M5 | T15 | ③ 集成 | 1.5h |
+
+- [ ] 复核队列展示（双方商品卡片+判定依据）；确认/否决即时写回，机会榜联动刷新
+- [ ] 标注结果留存至标注集（供回归评估）
+- [ ] 集成：`test_review_roundtrip` 否决后对应机会消失、确认后入池
+
+### T17 ☐ 敏感度交互
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-E5 | T15, T8 | ③ 验收 | 1h |
+
+- [ ] 推广费率/售价滑杆→实时重算重排机会榜（调用 T8 引擎，非预计算假数据）
+- [ ] 验收：滑杆变化后榜单顺序与毛利数字随公式联动
+
+### T17.5 ☐ 端到端验收与打磨
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-E3 | 全部 | ③ 集成 | 0.5h |
+
+- [ ] `python -m src.run --keywords ... --seed 42` 一键出报告，无人工干预
+
+## Phase M6：联调、性能与收尾（预估 8h）
+
+### T18 ☐ 端到端联调与性能验收
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| FR-E3；NFR-4, NFR-6 | 全部 | ③ 集成 | 4h |
+
+- [ ] 千级商品池端到端实测 ≤10min，StepLog 定位耗时热点（NFR-6）
+- [ ] 异常注入（LLM 坏输出/商品字段损坏）+ 故障注入（平台缺口）全链路回归（NFR-4）
+- [ ] bug 修复与体验打磨；运行摘要含 LLM 成本与失败统计
+
+### T19 ☐ 交付收尾
+| 覆盖 FR | 依赖 | 测试策略 | 预估 |
+|---|---|---|---|
+| C3 | T18 | INSP | 4h |
+
+- [ ] README（一键运行说明）；技术方案终稿嵌入 Demo 实测数据/截图（F1、成本、耗时）
+- [ ] 演示 GIF 录制（CLI 全流程 + Dashboard 五页 + 敏感度交互 + HITL）
+- [ ] 提交包自检：合规标注齐全（FR-E7）、无密钥入库（NFR-7）、seed 可复现（FR-E1）
+
+## 任务依赖图
+
+```
+T1 → T2 → T3 ─┬→ T4 ─┐
+              ├→ T5 ─┼→ T7 → T11 ─┐
+              └→ T6 ─┘            │
+T8 ──┐                            ├→ T12 → T13 → T14
+T9 ──┼→ T10 ──────────────────────┘        │
+                                           ├→ T15 → T16 → T17 → T17.5 → T18 → T19
+T12.5（可与 T12/T13 并行）─────────────────┘
+```
+
+## 追溯总览
+
+| Phase | 任务 | 覆盖 FR | 未覆盖项说明 |
+|---|---|---|---|
+| M2 | T1–T4 | A1–A4, E1, E2, NFR-2 | — |
+| M3 | T5–T11 | A3, M1–M8, P1–P5, R1–R7, O1–O6, W5 | — |
+| M4 | T12–T14, T12.5 | W1–W4, W7, O7, E6, E7, NFR-3/5/7 | — |
+| M5 | T15–T17.5 | E3, E4, E5, W6, NFR-1 | — |
+| M6 | T18–T19 | E3, NFR-4/6, C3 | — |
+
+**spec 59 条需求全部落到任务；无孤儿任务（每个任务都有 FR 锚点）。**
+
+## 时间盒纪律（继承技术方案第 11 章）
+
+任一 Phase 超时 >50% → 砍范围不砍质量，优先级：**文档 > 匹配质量(F1) > 一键运行 > Dashboard 完整度 > 敏感度交互 > HITL**。最先可砍：T17（敏感度交互，FR-E5 是 Could 级）、T17.5 并入 T18。
