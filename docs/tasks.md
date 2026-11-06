@@ -63,20 +63,22 @@ AgentProductSourcing/
 - [x] 先行测试：字段完整性、JSON 字段序列化往返、`assumption` 标记位存在于成本项结构（为 T8 预留）
   → 12 用例全绿（tests/unit/test_models.py，覆盖 TC-A1-04/05）
 
-### T3 ☐ 模拟数据生成器
+### T3 ☑ 模拟数据生成器
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
 | FR-E1, E2；FR-R4 数据来源；FR-A2 验证来源 | T2 | ① TDD（构成约束） | 2h |
 
-- [ ] 8 品类 × 3 平台 ≥400 商品；每品类 ≥3 同款族（标题改写/图片变体/平台价格带差异）
-- [ ] 每商品 7 期历史价格序列（低波动簇 CV<0.1 / 高波动簇 CV>0.4）
-- [ ] 风险注入：品牌变体词 ≥5、异常低价（z≤−2.5）≥5、劣质卖家 ≥5；每品类陷阱对 ≥2
-- [ ] ground truth 同步落库；`--seed` 确定性；`--fault-injection` 按比例丢弃平台商品
-- [ ] 先行测试：
+- [x] 8 品类 × 3 平台 ≥400 商品；每品类 ≥3 同款族（标题改写/图片变体/平台价格带差异）
+- [x] 每商品 7 期历史价格序列（低波动簇 CV<0.1 / 高波动簇 CV>0.4）
+- [x] 风险注入：品牌变体词 ≥5、异常低价（z≤−2.5）≥5、劣质卖家 ≥5；每品类陷阱对 ≥2
+- [x] ground truth 同步落库；`--seed` 确定性；`--fault-injection` 按比例丢弃平台商品
+- [x] 先行测试：
   - `test_seed_determinism`：同 seed 两次生成完全一致（FR-E1）
   - `test_dataset_composition`：FR-E2 全部数量下限断言
   - `test_price_history_clusters`：两簇 CV 落在设定区间（支撑 FR-R4）
   - `test_fault_injection`：注入后缺口平台可识别（支撑 FR-A2）
+
+> 完成：`tests/unit/test_datagen.py` 14 用例全绿（TC-E1-01/02、TC-E2-01~03、TC-R4-01、TC-A2-01、TC-E2-04 图片）。实测 seed=42 → 433 商品 / 62 同款族 / 标签 brand_risk×8、price_anomaly×6、trap×32、bad_seller×8；CLI `python -m src.datagen --images` 落库+433 张合成图。
 
 ### T4 ☐ 平台适配器（Mock 实现）
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |

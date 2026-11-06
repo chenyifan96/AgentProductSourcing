@@ -6,6 +6,7 @@ requires-python = ">=3.11"
 dependencies = [
     "pyyaml>=6.0",
     "openai>=1.40",
+    "pillow>=10.0",
 ]
 
 [project.optional-dependencies]
