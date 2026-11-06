@@ -80,18 +80,21 @@ AgentProductSourcing/
 
 > 完成：`tests/unit/test_datagen.py` 14 用例全绿（TC-E1-01/02、TC-E2-01~03、TC-R4-01、TC-A2-01、TC-E2-04 图片）。实测 seed=42 → 433 商品 / 62 同款族 / 标签 brand_risk×8、price_anomaly×6、trap×32、bad_seller×8；CLI `python -m src.datagen --images` 落库+433 张合成图。
 
-### T4 ☐ 平台适配器（Mock 实现）
+### T4 ☑ 平台适配器（Mock 实现）
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
 | FR-A1, A4 | T2, T3 | ① TDD | 0.5h |
 
-- [ ] `PlatformAdapter` 抽象（search/normalize）；`MockAdapter` 读 T3 数据集
-- [ ] 数据质量约定实现：业务字段缺失→null；价格缺失→剔除并写 `failed_items`
-- [ ] 先行测试：
+- [x] `PlatformAdapter` 抽象（search/normalize）；`MockAdapter` 读 T3 数据集
+- [x] 数据质量约定实现：业务字段缺失→null；价格缺失→剔除并写 `failed_items`
+- [x] 先行测试：
   - `test_normalize_mapping`：平台原始字段→统一 schema 逐字段断言
   - `test_missing_field_null`：规格缺失→`specs=null`，不编造（FR-A4）
   - `test_price_missing_dropped`：价格缺失→进失败清单且不入商品池（FR-A4）
   - `test_platform_gap_continue`：单平台为空→其余平台继续（FR-A2）
+
+> 完成：`tests/unit/test_adapters.py` 10 用例全绿（TC-A1-01/02/03、TC-A4-01/02/03 + 故障隔离）。
+> MockAdapter 初始化时把统一 Product 反归一化回各平台原始报文（淘宝 `sku_props` 分号格式 / 拼多多 `goods_property` 逗号格式 / 闲鱼 `seller_info` 无电商指标），search/normalize 走与真实适配器相同的路径，字段映射被真实覆盖。`collect_all` 单平台抛错只记 `platform_errors` 不中断。
 
 ## Phase M3：核心管线（预估 10h）
 
