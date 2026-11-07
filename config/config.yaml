@@ -56,8 +56,9 @@ agent:                                  # FR-W 组：编排
   max_recollect: 2                       # FR-W2：补充采集预算
   llm_retry: 2                           # FR-W5：LLM 失败重试上限
 
-quality:                                # G1/FR-M7
+quality:                                # G1/FR-M7/M8
   f1_target: 0.85
+  trap_fpr_max: 0.20                    # FR-M8：陷阱对误判率上限
 
 demo:                                   # FR-E2：模拟数据集构成下限
   min_products: 400

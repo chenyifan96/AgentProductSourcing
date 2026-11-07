@@ -213,13 +213,19 @@ AgentProductSourcing/
 
 > 完成注记（2026-11-07）：`src/scoring/engine.py` OpportunityScorer——score = norm_margin(毛利率/0.35 封顶) × risk_free(1−风险) × demand(log10(1+月销)/3) × (1−competition_penalty(在售卖家/20 夹 0.5))，四因子+竞争数独立落库 score_factors（NFR-1 下钻）；rank 降序 Top-N。决策树阈值按测试计划 TC-O3-01/02 校准为含边界（月销 ≥300/CV ≤0.2/R_seller ≤0.3 → 囤货，首批=周销×2、预算=首批×采购价；代发线严格 <0.5，TC-O5-01 0.5 即观察），三策略均产出六要素执行清单（采购入口/上架定价/首批量/首批预算/监控点/复测条件），观察名单带不介入理由，风险档案不完整保守入观察。配置新增 scoring 段；Opportunity 增 strategy_detail 字段（models/storage 同步迁移）。方案卡片 LLM 展开留待报告任务，本任务为结构化数据底座。全链路真实数据验证：310 同款对 → 否决后 248 机会 → 评分/策略/清单正常产出。测试 11 项全过（TC-O1-01/02/03、O3-01/02、O4-01、O5-01、O6-01 全覆盖），全套 149 绿。
 
-### T11 ☐ 匹配质量评测报告
+### T11 ☑ 匹配质量评测报告
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
 | FR-M7, M8 | T7 | ② EVAL | 0.5h |
 
-- [ ] 评测输出：整体 P/R/F1 + trap-FPR + 分信号消融（可选）→ 写入结果库供 Dashboard 匹配页消费
-- [ ] 验收：T7 的 F1/trap-FPR 目标在完整数据集上复算通过
+- [x] 评测输出：整体 P/R/F1 + trap-FPR + 分信号消融（可选）→ 写入结果库供 Dashboard 匹配页消费
+- [x] 验收：T7 的 F1/trap-FPR 目标在完整数据集上复算通过
+
+> 完成注记（2026-11-07）：evaluate.py 增 `meets_targets`（F1 ≥ quality.f1_target 且 trap-FPR ≤ 新增配置 quality.trap_fpr_max=0.20）与 `signal_ablation`（与漏斗第 1 层完全同口径的 text/image/phash/category/union 五路独立召回率，供匹配页质量归因）；`grid.py` 融合权重 grid search（T7 顺延项）：0.2~0.6 步长 0.1、和=1 共 15 组合，离线复算属性否决+融合门槛（不含 LLM 层，报告注明口径）；Storage 增 eval_run 表（insert/get_latest，Dashboard 匹配页数据源）；`__main__` 增 `--eval-only`（从结果库零成本复算验收）与 `--grid`，全跑路径改快照语义（reset_products + clear_pairs）。
+>
+> **踩坑与修复**：验收复算首跑 F1=0.085（存档 0.951）——product 表残留早期 smoke 运行的 7 个孤儿商品（upsert 不删旧行），孤儿 gt_group 污染 GT 集合。修复：快照语义 reset（新回归测试锁定）+ seed 42 确定性重建 product 表（pairs 为已付费判定结果，保留未动）。
+>
+> 验收结果（完整数据集复算）：F1=0.951 / P=0.997 / R=0.909 / trap-FPR=0/16，达标 True（阈值 0.85 / 0.20）；消融：text 1.0、category 1.0、union 1.0（全量跑数据集无图片 → image/phash 0，如实披露）；grid：15 组合最优 F1=0.9011，当前权重 0.4/0.3/0.3 并列最优——融合层对权重不敏感（否决层+文本召回承担主要分离），稳健性佐证，留档报告。测试新增 8 项，全套 157 绿。
 
 ## Phase M4：Agent 编排与报告（预估 6h）
 

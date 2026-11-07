@@ -64,6 +64,14 @@ CREATE TABLE IF NOT EXISTS opportunity (
   plan_md            TEXT,
   created_at         TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS eval_run (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TIMESTAMP,
+  seed       INTEGER,
+  metrics    TEXT,
+  ablation   TEXT,
+  grid       TEXT
+);
 """
 
 
@@ -87,6 +95,21 @@ class Storage:
         for col in ("profit_detail", "strategy_detail"):
             if col not in cols:
                 self.conn.execute(f"ALTER TABLE opportunity ADD COLUMN {col} TEXT")
+        self.conn.commit()
+
+    def reset_products(self, products: list[Product]) -> None:
+        """快照语义：清空 product 表后全量写入（一次评测运行对应一份完整数据集）。
+
+        防 upsert 残留：不同 seed/limit 的运行若只 upsert，孤儿行会污染 GT 标注
+        与指标复算（T11 验收时实测 430 集合残留 7 行 → F1 0.951 被复算成 0.085）。
+        """
+        self.conn.execute("DELETE FROM product")
+        self.conn.commit()
+        self.upsert_products(products)
+
+    def clear_pairs(self) -> None:
+        """清空 match_pair（与 reset_products 配套的快照语义，全量重跑前调用）。"""
+        self.conn.execute("DELETE FROM match_pair")
         self.conn.commit()
 
     # ---------- product ----------
@@ -176,6 +199,29 @@ class Storage:
             )
             for r in self.conn.execute(q, args)
         ]
+
+    # ---------- eval_run（FR-M7/M8：评测结果入库供 Dashboard 匹配页消费） ----------
+
+    def insert_eval_run(self, metrics: dict, ablation: dict | None = None,
+                        grid: dict | None = None, seed: int | None = None) -> int:
+        from datetime import datetime
+        cur = self.conn.execute(
+            "INSERT INTO eval_run (created_at, seed, metrics, ablation, grid)"
+            " VALUES (?,?,?,?,?)",
+            (datetime.now().isoformat(timespec="seconds"), seed,
+             _dumps(metrics), _dumps(ablation), _dumps(grid)),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def get_latest_eval(self) -> dict | None:
+        r = self.conn.execute(
+            "SELECT * FROM eval_run ORDER BY id DESC LIMIT 1").fetchone()
+        if r is None:
+            return None
+        return {"id": r["id"], "created_at": r["created_at"], "seed": r["seed"],
+                "metrics": _loads(r["metrics"]), "ablation": _loads(r["ablation"]),
+                "grid": _loads(r["grid"])}
 
     # ---------- opportunity ----------
 
