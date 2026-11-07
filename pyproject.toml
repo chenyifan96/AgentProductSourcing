@@ -8,6 +8,8 @@ dependencies = [
     "openai>=1.40",
     "pillow>=10.0",
     "langgraph>=0.2",
+    "streamlit>=1.30",
+    "pandas>=2.0",
 ]
 
 [project.optional-dependencies]
