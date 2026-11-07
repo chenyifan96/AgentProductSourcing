@@ -24,6 +24,7 @@ from src.profit import ProfitEngine
 from src.risk import RiskEngine
 from src.scoring import OpportunityScorer
 from src.storage import Storage
+from src.agent.recollect import find_triggers, rewrite_keywords
 from src.agent.state import AgentState, StepLog, Task
 
 CONFIRMED = ("auto_confirmed", "review_queue")
@@ -108,17 +109,29 @@ def make_nodes(deps: Deps):
                         {"n_keywords": len(task.keywords),
                          "n_platforms": len(task.platforms)})}
 
-    # ---------- 2. collect：多平台采集（FR-A2 故障隔离） ----------
+    # ---------- 2. collect：多平台采集（FR-A2 故障隔离；重入=补采 FR-W2） ----------
 
     @_logged("collect")
     def collect_node(state: dict) -> dict:
         task: Task = state["task"]
         from src.datagen.generator import generate_dataset
 
+        # FR-W2 重入：上次匹配有「高毛利但证据不足」候选 → LLM 改写关键词定向补采
+        prev_products = state.get("products", [])
+        pending = state.get("pending_recollect") or []
+        retry = state.get("retry_count", 0)
+        recollecting = bool(pending) and retry < cfg["agent"]["max_recollect"]
+        rewrite_mode = None
+        if recollecting:
+            new_kws, rewrite_mode = rewrite_keywords(deps.llm, pending, list(task.keywords))
+            task.keywords = list(dict.fromkeys([*task.keywords, *new_kws]))
+            retry += 1
+
         ds = generate_dataset(seed=task.seed, fault_injection=task.fault_injection)
-        pool = ds.products[: task.limit] if task.limit else ds.products
-        pool = [p for p in pool if p.platform in task.platforms]
-        if task.keywords:  # 关键词过滤（标题/类目包含）
+        # 补采时放开 limit 用全量池（limit 是首轮冒烟截断，定向关键词才是筛子）
+        universe = ds.products if (recollecting or not task.limit) else ds.products[: task.limit]
+        pool = [p for p in universe if p.platform in task.platforms]
+        if task.keywords:  # 关键词过滤（标题/类目包含），改写后只会扩池不会缩
             pool = [p for p in pool
                     if any(k in p.title or k == p.category for k in task.keywords)]
 
@@ -131,11 +144,17 @@ def make_nodes(deps: Deps):
                     "reason": pe["error"]} for pe in result.platform_errors]
         failed += [{"stage": "collect", "item": f"platform:{fr['platform']}",
                     "reason": fr["reason"]} for fr in ds.fault_report]
-        return {"products": result.products, "failed_items": failed,
-                "_io": ({"seed": task.seed, "fault_injection": task.fault_injection},
-                        {"products": len(result.products),
+        # 合并旧池（重入时旧商品保留，只增不减）；失败清单跨轮累积
+        have = {p.product_id for p in result.products}
+        merged = result.products + [p for p in prev_products if p.product_id not in have]
+        return {"products": merged, "task": task, "retry_count": retry,
+                "failed_items": state.get("failed_items", []) + failed,
+                "_io": ({"seed": task.seed, "recollect": recollecting,
+                         "fault_injection": task.fault_injection},
+                        {"products": len(merged), "new": len(result.products),
                          "per_platform": dict(__import__("collections").Counter(
-                             p.platform for p in result.products)),
+                             p.platform for p in merged)),
+                         "retry_count": retry, "rewrite_mode": rewrite_mode,
                          "failed": len(failed)})}
 
     # ---------- 3. match：四级漏斗（LLM 终审） ----------
@@ -146,15 +165,18 @@ def make_nodes(deps: Deps):
         funnel = MatchFunnel(products, config=cfg, llm=deps.llm)
         pairs = funnel.run()
         confirmed = [m for m in pairs if m.verdict == "same" and m.status in CONFIRMED]
+        # FR-W2 触发判定：高毛利 ∧ sim_final 落触发带 → 待补采候选（路由层再判预算）
+        pending = find_triggers(pairs, {p.product_id: p for p in products}, cfg)
         # NFR-4：终审降级/预算耗尽是「处理失败样本」；sim_final 低于阈值是漏斗正常筛选，不计
         failed = [{"stage": "match", "item": m.pair_id, "reason": m.judge_reason or m.status}
                   for m in pairs if m.status == "dropped" and m.verdict is None
                   and not (m.judge_reason or "").startswith("sim_final")]
-        return {"pairs": pairs,
+        return {"pairs": pairs, "pending_recollect": pending,
                 "failed_items": state.get("failed_items", []) + failed,
                 "_io": ({"products": len(products)},
                         {"pairs_total": len(pairs), "confirmed": len(confirmed),
                          "rejected": sum(1 for m in pairs if m.status == "rejected"),
+                         "recollect_pending": len(pending),
                          "dropped_failed": len(failed)})}
 
     # ---------- 4. profit：成本模型（FR-P 组） ----------
@@ -212,8 +234,21 @@ def make_nodes(deps: Deps):
         clusters = _same_clusters(state["pairs"])
         scorer = OpportunityScorer(config=cfg)
         task: Task = state["task"]
+        # dead_end 短路路径没有 profit/risk 产出 → 全部容缺（FR-W3）
+        opportunities = state.get("opportunities", [])
+        vetoed = state.get("vetoed", [])
+        retries = state.get("retry_count", 0)
+        leftover = state.get("pending_recollect") or []
+        band = cfg["match"]["trap_margin_band"]
+        abandoned = [{"pair_id": e["pair_id"], "title": e["title"],
+                      "sim_final": e["sim_final"], "margin_est": e["margin_est"],
+                      "reason": f"证据不足：补采 {retries} 次后最佳匹配 sim_final="
+                                f"{e['sim_final']} 仍在触发带 [{band[0]}, {band[1]}) 内"}
+                     for e in leftover]
+        route_label = (state.get("route_after_risk")
+                       or ("dead_end" if leftover else "has_candidates"))
         scored = []
-        for opp in state["opportunities"]:
+        for opp in opportunities:
             src = products.get(opp.src_product_id)
             comp = len({products[pid].seller.shop_name
                         for pid in clusters.get(opp.src_product_id, set())
@@ -232,8 +267,10 @@ def make_nodes(deps: Deps):
             "run": {"seed": task.seed, "started_at": logs[0].ts if logs else "",
                     "products": len(state["products"]), "pairs_total": len(state["pairs"]),
                     "confirmed": metrics["tp"], "opportunities": len(scored),
-                    "vetoed": len(state["vetoed"]), "failed_items": len(state.get("failed_items", [])),
-                    "route_after_risk": state["route_after_risk"]},
+                    "vetoed": len(vetoed), "abandoned": len(abandoned),
+                    "recollect_retries": retries,
+                    "failed_items": len(state.get("failed_items", [])),
+                    "route_after_risk": route_label},
             "match_quality": {**metrics, "targets_met": ok, "targets_detail": targets},
             "top_opportunities": [{
                 "opp_id": o.opp_id, "pair_id": o.pair_id,
@@ -242,27 +279,24 @@ def make_nodes(deps: Deps):
                 "margin": round(o.margin, 4), "est_monthly_profit": o.est_monthly_profit,
                 "score": o.score, "strategy": o.strategy, "score_factors": o.score_factors,
             } for o in top],
-            "vetoed_list": state["vetoed"],
+            "vetoed_list": vetoed,
+            "abandoned_list": abandoned,       # FR-W3：证据不足放弃清单
             "failed_items": state.get("failed_items", []),
             "cost_summary": {"calls": deps.llm.calls, "total_cost_cny": deps.llm.cost_total,
                              "budget": cfg["llm"]["budget_per_run"],
                              "per_node_cny": cost_by_node},
             "steps": [lg.to_dict() for lg in logs] + [],  # report 自身日志由 _logged 追加后由 CLI 序列化
-            "route_after_risk": state["route_after_risk"],
+            "route_after_risk": route_label,
         }
         if deps.storage is not None:
             deps.storage.upsert_opportunities(scored)
         return {"report": report,
-                "_io": ({"opportunities": len(scored), "vetoed": len(state["vetoed"])},
+                "_io": ({"opportunities": len(scored), "vetoed": len(vetoed),
+                         "abandoned": len(abandoned)},
                         {"top_n": len(top), "targets_met": ok,
                          "cost_cny": deps.llm.cost_total})}
     return {"plan": plan_node, "collect": collect_node, "match": match_node,
             "profit": profit_node, "risk": risk_node, "report": report_node}
-
-
-def route_after_match(state: dict) -> str:
-    """T12 主干恒 ok；T13 扩展 need_more_data（置信带内高毛利→补采）/dead_end（预算尽）。"""
-    return "ok"
 
 
 def route_after_risk(state: dict) -> str:

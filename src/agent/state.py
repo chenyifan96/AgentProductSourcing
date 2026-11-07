@@ -50,8 +50,9 @@ class AgentState(TypedDict, total=False):
     pairs: list[MatchPair]
     opportunities: list[Opportunity]
     vetoed: list[dict]        # 一票否决清单 {opp_id, pair_id, reason}（FR-O7）
+    pending_recollect: list[dict]  # 待补采候选 {pair_id, src_id, dst_id, sim_final, margin_est, title}（FR-W2）
     failed_items: list[dict]  # 全链路失败样本 {stage, item, reason}（NFR-4）
-    retry_count: int          # 补充采集已重试次数（FR-W2，T13 启用）
+    retry_count: int          # 补充采集已重试次数（FR-W2）
     logs: list[StepLog]
     route_after_risk: str     # has_candidates | all_filtered
     report: dict

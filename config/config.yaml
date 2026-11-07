@@ -54,6 +54,7 @@ scoring:                                # FR-O1：机会综合评分四因子
 
 agent:                                  # FR-W 组：编排
   max_recollect: 2                       # FR-W2：补充采集预算
+  recollect_margin_min: 0.25             # FR-W2：补采触发的预估毛利率下限（严格大于）
   llm_retry: 2                           # FR-W5：LLM 失败重试上限
 
 quality:                                # G1/FR-M7/M8

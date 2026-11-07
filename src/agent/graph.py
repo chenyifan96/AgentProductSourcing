@@ -11,7 +11,8 @@ import os
 
 from langgraph.graph import END, START, StateGraph
 
-from src.agent.nodes import Deps, make_nodes, route_after_match, route_after_risk
+from src.agent.nodes import Deps, make_nodes, route_after_risk
+from src.agent.recollect import route_after_match
 from src.agent.state import AgentState, Task
 from src.llm import LLMClient
 from src.storage import Storage

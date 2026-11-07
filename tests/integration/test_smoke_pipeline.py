@@ -46,8 +46,10 @@ class TestCost:
         for run in two_runs:
             assert run["llm"].calls > 0
             assert 0 < run["llm"].cost_total <= budget
-            # 分档：全链路只有终审用 LLM → 全部应为高档 judge 模型
-            assert all(e["model"] == run["llm"].judge_model for e in run["llm"].cost_log)
+            # 分档（NFR-3）：终审走高档 judge；补采改写走低档 extract（T13 起）——不越档
+            models = {e["model"] for e in run["llm"].cost_log}
+            assert run["llm"].judge_model in models
+            assert models <= {run["llm"].judge_model, run["llm"].extract_model}
             assert all(e["ok"] for e in run["llm"].cost_log)
 
 
