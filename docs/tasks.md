@@ -160,18 +160,20 @@ AgentProductSourcing/
 > 3. **终审并行**：v4-pro 为推理模型（单调用 30-60s）→ 批 16 对 × 4 线程并行，全量 4 分钟内完成。
 > 附带：`rules.SOFT_KEYS` 收敛为仅颜色（工艺/场景定义产品变体，属硬属性）；保温杯加 shape、收纳盒加容量 维度扩充组合空间。报告落盘 `data/match_report.json`，匹配对入 `data/dataset.db`。
 
-### T8 ☐ 利润计算引擎
+### T8 ☑ 利润计算引擎
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
 | FR-P1~P5 | T2, T4 | ① TDD | 1.5h |
 
-- [ ] 竞争力定价（中位数×系数，样本留存）；7 项成本分解；月利估算
-- [ ] 先行测试：
+- [x] 竞争力定价（中位数×系数，样本留存）；7 项成本分解；月利估算
+- [x] 先行测试：
   - `test_profit_formula`：手工构造用例逐项断言（采购 19.9/售价 39.9/佣金 0.6%…→毛利精确值）
   - `test_assumption_flag`：佣金率缺省→该成本项 `assumption=true`；显式传入→false（FR-P3）
   - `test_median_sample_retained`：中位数样本集随结果落库（FR-P2）
   - `test_monthly_sales_est`：月销=30 天销量×0.3，口径字段存在（FR-P5）
   - `test_sensitivity_band`：毛利率 5%/40% 边界触发敏感度输出；带外不触发（FR-P4）
+
+> 完成注记（2026-11-06）：`src/profit/engine.py` ProfitEngine——售价=median(销售平台同款在售价)×0.95（显式价优先，无样本回退销售侧现价，样本集入 `profit_detail.median_samples`）；7 项成本逐项 `CostItem`（amount 保留 4 位小数，与手工核算精确一致）；费率解析「显式参数 > platform_fees 平台表 > 全局默认」，落回默认即 `assumption=True`（FR-P3）；月销=30d×0.3 口径字段 `sales_basis`（销量缺失→0 并注明）；margin∈[5%,40%] 触发推广±2pp/售价±10% 四情景利润区间 + 脆弱度（任一情景≤0→脆弱，费率扰动下夹 0 不为负）。配套：Opportunity 增 `profit_detail` 字段（models/storage 同步，init_schema 含老库 ALTER 迁移）；config 增 platform_fees 费率表（淘宝佣金按类目 0.6%~5% 取保守上界 5%）与 shipping 默认。`build_opportunity()` 产出机会实体供 T11/T18 管线编排。测试 12 项全过（TC-P1-01~TC-P5-01 全覆盖），全套 115 绿。
 
 ### T9 ☐ 风险评估引擎
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |

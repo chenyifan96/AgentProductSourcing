@@ -16,11 +16,17 @@ match:                                  # FR-M 组：同款匹配
 profit:                                 # FR-P 组：利润计算
   competitiveness_factor: 0.95           # FR-P2：中位价竞争力折价系数
   packaging_cost: 1.0                    # 包装耗材 元/单
-  ad_rate_default: 0.05                  # 预计推广费率
+  ad_rate_default: 0.05                  # 预计推广费率（平台表缺省时的全局兜底）
   payment_rate_default: 0.01             # 支付手续费率
   new_seller_share: 0.3                  # FR-P5：新店月销份额假设
   margin_critical_band: [0.05, 0.40]     # FR-P4：敏感度分析触发区间
   sensitivity: { ad_rate_pp: 0.02, sell_price_pct: 0.10 }  # 扰动幅度
+  shipping_in_default: 0.0               # 采购运费默认 0（低价平台多包邮）→ 假设值
+  shipping_out_default: 0.0              # 发货运费：无重量/区域价目数据时的缺省 → 假设值
+  platform_fees:                         # 技术方案 4.3.2 费率表（生产以官方最新费率为准）
+    taobao:  { commission: 0.05, payment: 0.01, ad: 0.05 }  # 佣金按类目 0.6%~5%，取保守上界
+    pdd:     { commission: 0.006, payment: 0.01, ad: 0.03 }
+    xianyu:  { commission: 0.0, payment: 0.0, ad: 0.01 }
 
 risk:                                   # FR-R 组：风险评估
   weights: { brand: 0.40, price: 0.35, seller: 0.25 }      # 综合分权重（和=1）

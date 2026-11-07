@@ -87,6 +87,7 @@ class Opportunity:
     margin: float = 0.0
     est_monthly_sales: int = 0
     est_monthly_profit: float = 0.0
+    profit_detail: dict = field(default_factory=dict)  # FR-P2/P4/P5 审计明细：中位数样本/口径/敏感度
     risk_score: float = 0.0
     risk_detail: dict = field(default_factory=dict)  # {brand:{score,evidence}, price:{...}, seller:{...}, grade}
     score: float = 0.0  # 综合评分（FR-O1）

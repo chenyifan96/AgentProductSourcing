@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS opportunity (
   margin             REAL,
   est_monthly_sales  INTEGER,
   est_monthly_profit REAL,
+  profit_detail      TEXT,
   risk_score         REAL,
   risk_detail        TEXT,
   score              REAL,
@@ -80,6 +81,10 @@ class Storage:
 
     def init_schema(self) -> None:
         self.conn.executescript(_SCHEMA)
+        # 轻量迁移：T8 起 opportunity 增加 profit_detail（老库补列，幂等）
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(opportunity)")}
+        if "profit_detail" not in cols:
+            self.conn.execute("ALTER TABLE opportunity ADD COLUMN profit_detail TEXT")
         self.conn.commit()
 
     # ---------- product ----------
@@ -178,9 +183,10 @@ class Storage:
                 """INSERT INTO opportunity (opp_id, pair_id, src_product_id, dst_product_id,
                                             sell_price, cost_items, gross_profit, margin,
                                             est_monthly_sales, est_monthly_profit,
+                                            profit_detail,
                                             risk_score, risk_detail, score, score_factors,
                                             strategy, plan_md, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(opp_id) DO UPDATE SET
                      pair_id=excluded.pair_id, src_product_id=excluded.src_product_id,
                      dst_product_id=excluded.dst_product_id, sell_price=excluded.sell_price,
@@ -188,6 +194,7 @@ class Storage:
                      margin=excluded.margin,
                      est_monthly_sales=excluded.est_monthly_sales,
                      est_monthly_profit=excluded.est_monthly_profit,
+                     profit_detail=excluded.profit_detail,
                      risk_score=excluded.risk_score, risk_detail=excluded.risk_detail,
                      score=excluded.score, score_factors=excluded.score_factors,
                      strategy=excluded.strategy, plan_md=excluded.plan_md,
@@ -196,6 +203,7 @@ class Storage:
                  o.sell_price,
                  _dumps([c.__dict__ for c in o.cost_items]),
                  o.gross_profit, o.margin, o.est_monthly_sales, o.est_monthly_profit,
+                 _dumps(o.profit_detail),
                  o.risk_score, _dumps(o.risk_detail), o.score, _dumps(o.score_factors),
                  o.strategy, o.plan_md, o.created_at),
             )
@@ -221,6 +229,7 @@ class Storage:
             gross_profit=r["gross_profit"], margin=r["margin"],
             est_monthly_sales=r["est_monthly_sales"],
             est_monthly_profit=r["est_monthly_profit"],
+            profit_detail=_loads(r["profit_detail"]) or {},
             risk_score=r["risk_score"], risk_detail=_loads(r["risk_detail"]) or {},
             score=r["score"], score_factors=_loads(r["score_factors"]) or {},
             strategy=r["strategy"] or "", plan_md=r["plan_md"],
