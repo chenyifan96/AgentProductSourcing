@@ -15,5 +15,6 @@ dev = ["pytest>=8.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
-markers = ["llm: 真实 DeepSeek API 冒烟（需 DEEP_SEEK_API_KEY，无则跳过）"]
+# 默认跑离线全量（不花 API 钱）；真实 API 冒烟显式运行：pytest -m llm
+addopts = "-q -m 'not llm'"
+markers = ["llm: 真实 DeepSeek API 冒烟（需 DEEP_SEEK_API_KEY，显式 pytest -m llm 运行）"]
