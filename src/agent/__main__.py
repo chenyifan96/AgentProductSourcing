@@ -42,20 +42,31 @@ def main() -> None:
     # report 节点自身日志在 report dict 生成之后追加，此处补齐（FR-W4 完整性）
     report["steps"] = [lg.to_dict() for lg in final.get("logs", [])]
 
+    # FR-E6：MD/HTML 双导出（内容一致）；FR-E7 首行合规横幅
+    from src.agent.report import render_html, render_markdown
+
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str))
+    stem = out_path.with_suffix("")
+    md_path = stem.with_suffix(".md")
+    html_path = stem.with_suffix(".html")
+    json_path = stem.with_suffix(".json")
+    md_text = render_markdown(report)
+    md_path.write_text(md_text, encoding="utf-8")
+    html_path.write_text(render_html(report), encoding="utf-8")
+    json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
     run, cost = report["run"], report["cost_summary"]
     print(f"[run] 商品 {run['products']} | 对 {run['pairs_total']} | 机会 {run['opportunities']}"
-          f" | 否决 {run['vetoed']} | 失败样本 {run['failed_items']} | 路由 {run['route_after_risk']}")
+          f" | 否决 {run['vetoed']} | 弃案 {run.get('abandoned', 0)} | 失败样本 {run['failed_items']}"
+          f" | 路由 {run['route_after_risk']}")
     print(f"[quality] F1={report['match_quality']['f1']}"
           f" targets_met={report['match_quality']['targets_met']}")
     print(f"[cost] {cost['calls']} 次调用 ¥{cost['total_cost_cny']} / 预算 ¥{cost['budget']}")
     for o in report["top_opportunities"][:5]:
         print(f"  - {o['opp_id']} | 售价 {o['sell_price']} | 毛利 {o['gross_profit']}"
               f" | 月利 {o['est_monthly_profit']} | score {o['score']} | {o['strategy']}")
-    print(f"[out] {out_path}")
+    print(f"[out] {md_path} | {html_path} | {json_path}")
     storage.close()
 
 
