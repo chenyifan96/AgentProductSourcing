@@ -72,6 +72,13 @@ CREATE TABLE IF NOT EXISTS eval_run (
   ablation   TEXT,
   grid       TEXT
 );
+CREATE TABLE IF NOT EXISTS review_annotation (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  pair_id    TEXT NOT NULL,
+  verdict    TEXT NOT NULL,               -- same | different（人工判定）
+  annotator  TEXT DEFAULT 'human',
+  created_at TIMESTAMP
+);
 """
 
 
@@ -201,6 +208,43 @@ class Storage:
         ]
 
     # ---------- eval_run（FR-M7/M8：评测结果入库供 Dashboard 匹配页消费） ----------
+
+    # ---------- HITL 人工复核（FR-W6/M5，T16） ----------
+
+    def apply_review(self, pair_id: str, confirm: bool) -> None:
+        """复核裁决单事务生效：改状态 + 写标注 + 否决删机会（榜单联动）。
+
+        仅 review_queue 状态可裁决（防重复/越权改写已终态对）。
+        """
+        from datetime import datetime
+
+        r = self.conn.execute("SELECT status FROM match_pair WHERE pair_id=?",
+                              (pair_id,)).fetchone()
+        if r is None:
+            raise KeyError(f"匹配对不存在: {pair_id}")
+        if r["status"] != "review_queue":
+            raise ValueError(f"仅复核队列中的对可裁决，当前状态: {r['status']}")
+
+        new_status = "confirmed" if confirm else "rejected"
+        verdict = "same" if confirm else "different"
+        self.conn.execute("UPDATE match_pair SET status=? WHERE pair_id=?",
+                          (new_status, pair_id))
+        self.conn.execute(
+            "INSERT INTO review_annotation (pair_id, verdict, annotator, created_at)"
+            " VALUES (?,?,?,?)",
+            (pair_id, verdict, "human",
+             datetime.now().isoformat(timespec="seconds")))
+        if not confirm:
+            # 依赖该对的机会立即出榜（FR-W6 后续推荐结果随之生效）
+            self.conn.execute("DELETE FROM opportunity WHERE pair_id=?", (pair_id,))
+        self.conn.commit()
+
+    def get_annotations(self) -> list[dict]:
+        """人工标注集：供权重调参/Prompt 迭代的回归评估（FR-W6）。"""
+        rows = self.conn.execute(
+            "SELECT pair_id, verdict, annotator, created_at FROM review_annotation"
+            " ORDER BY id").fetchall()
+        return [dict(r) for r in rows]
 
     def insert_eval_run(self, metrics: dict, ablation: dict | None = None,
                         grid: dict | None = None, seed: int | None = None) -> int:

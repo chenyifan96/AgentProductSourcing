@@ -121,15 +121,35 @@ def page_opportunities(sto, top_n: int) -> None:
 
 def page_review(sto) -> None:
     pairs = D.review_queue(sto)
-    st.caption("下面这些商品对，Agent 觉得八成是同款但不敢打包票——扫一眼，帮你确认（下个版本可一键确认/否决）")
     if not pairs:
-        st.info("当前没有需要你确认的商品对")
+        st.success("当前没有需要你确认的商品对——都处理完了 🎉")
         return
-    st.dataframe(pd.DataFrame([{
-        "商品对": p.pair_id.replace("::", " ↔ "),
-        "Agent 的判断": f"同款（{p.confidence*100:.0f}% 把握）" if p.verdict == "same" else p.verdict,
-        "判断依据": p.judge_reason,
-    } for p in pairs]), width="stretch")
+    st.caption(f"{len(pairs)} 对商品 Agent 拿不太准。你点「是同款」→ 对应机会保留在榜单；"
+               f"点「不是」→ 立即从榜单撤下。你的判断会存下来，帮 Agent 下次判得更准。")
+    info = D.product_info(sto)
+    for p in pairs:
+        src = info.get(p.src_id, {})
+        dst = info.get(p.dst_id, {})
+        with st.container(border=True):
+            l, m, rr = st.columns([6, 4, 3])
+            with l:
+                st.markdown(f"🛒 **买**：{src.get('title', p.src_id)}")
+                st.caption(f"{src.get('platform', '')} · ¥{src.get('price', 0):.1f}")
+                st.markdown(f"💰 **卖**：{dst.get('title', p.dst_id)}")
+                st.caption(f"{dst.get('platform', '')} · ¥{dst.get('price', 0):.1f}")
+            with m:
+                st.metric("Agent 的把握", f"{(p.confidence or 0) * 100:.0f}%")
+                st.caption(f"Agent 倾向：{'同款' if p.verdict == 'same' else (p.verdict or '—')}"
+                           f"｜依据：{p.judge_reason or '—'}")
+            with rr:
+                st.write("")
+                b1, b2 = st.columns(2)
+                if b1.button("✅ 是同款", key=f"ok::{p.pair_id}", type="primary"):
+                    sto.apply_review(p.pair_id, confirm=True)
+                    st.rerun()
+                if b2.button("❌ 不是", key=f"no::{p.pair_id}"):
+                    sto.apply_review(p.pair_id, confirm=False)
+                    st.rerun()
 
 
 # ---------- 主入口 ----------

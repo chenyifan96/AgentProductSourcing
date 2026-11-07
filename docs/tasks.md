@@ -341,14 +341,24 @@ AgentProductSourcing/
 > 查商品标题。演示数据：120 商品真 API 跑入主库（73 机会/3 品类/F1 0.984/
 > ¥0.83/46 调用），agent_report.{md,html,json} 三导出供轨迹页与 T14 报告。
 
-### T16 ☐ HITL 复核回路
+### T16 ☑ HITL 复核回路（2026-11-07）
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
 | FR-W6, M5 | T15 | ③ 集成 | 1.5h |
 
-- [ ] 复核队列展示（双方商品卡片+判定依据）；确认/否决即时写回，机会榜联动刷新
-- [ ] 标注结果留存至标注集（供回归评估）
-- [ ] 集成：`test_review_roundtrip` 否决后对应机会消失、确认后入池
+- [x] 复核队列展示（双方商品卡片+判定依据）；确认/否决即时写回，机会榜联动刷新
+- [x] 标注结果留存至标注集（供回归评估）
+- [x] 集成：`test_review_roundtrip` 否决后对应机会消失、确认后入池
+
+> 完成备注：Storage 增 `review_annotation` 表 + `apply_review(pair_id, confirm)`
+> 单事务（① match_pair 状态 → confirmed/rejected ② 标注落表（verdict=human
+> same/different + 时间戳）③ 否决删 opportunity 实现榜单联动）；仅 review_queue
+> 状态可裁决（已终态对抛 ValueError 防越权改写），未知 pair_id 抛 KeyError。
+> 复核页重做成双商品卡片（🛒买/💰卖 + 平台价格 + Agent 把握% + 判定依据），
+> 「✅是同款 / ❌不是」按钮即时写回并 st.rerun。产品语言、无工程词（沿用 T15
+> 界面原则）。测试：7 个存储单测 + 2 个集成（storage 回路 + AppTest 无头点按钮
+> 直通数据库验证 UI→DB 全链路）。踩坑：AppTest 相对路径按调用文件目录解析，
+> 需绝对路径。全量 201 passed。
 
 ### T17 ☐ 敏感度交互
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
