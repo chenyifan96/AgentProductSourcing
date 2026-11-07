@@ -229,18 +229,31 @@ AgentProductSourcing/
 
 ## Phase M4：Agent 编排与报告（预估 6h）
 
-### T12 ☐ LangGraph 编排主干
+### T12 ☑ LangGraph 编排主干（2026-11-07）
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
 | FR-W1, W4, W7；FR-O7 | T4~T11 | ③ 集成测试 | 2h |
 
-- [ ] 六节点 StateGraph + AgentState；StepLog（节点/耗时/IO 摘要/LLM 明细/成本汇总）；failed_items 汇总输出
-- [ ] `all_filtered` 边：全否决→仍出报告+否决原因清单（FR-O7）
-- [ ] 集成测试：
+- [x] 六节点 StateGraph + AgentState；StepLog（节点/耗时/IO 摘要/LLM 明细/成本汇总）；failed_items 汇总输出
+- [x] `all_filtered` 边：全否决→仍出报告+否决原因清单（FR-O7）
+- [x] 集成测试：
   - `test_happy_path`：正常任务六节点依序执行，日志完整（FR-W1/W4）
   - `test_all_filtered_report`：构造全高风险数据→报告含否决清单非空结果（FR-O7）
   - `test_cost_summary`：运行结束成本汇总存在（FR-W7）
   - `test_failed_items_reported`：注入失败样本→清单输出（NFR-4）
+
+> 完成备注：`state.py`（Task/StepLog/AgentState）、`nodes.py`（make_nodes 闭包工厂 +
+> `_logged` 装饰器：计时/IO 摘要/本窗口 LLM 调用增量/异常记录后上抛）、`graph.py`
+> （build_graph 显式边装配 + run_pipeline 依赖注入入口）、`__main__.py` CLI
+> （`python -m src.agent --keywords ... --seed 42`，报告落 data/agent_report.json）。
+> 同款簇用「确认对连通分量」内容化计算（不碰 gt 标注——gt 仅供离线评测）。
+> 两个踩坑：① models.py status 注释枚举与实际不符，实际路由值为
+> auto_confirmed/review_queue（与 rules.route 一致）；② match 的 dropped 需区分
+> 「sim_final 低于阈值」（漏斗正常筛选）与「预算耗尽/终审降级」（NFR-4 失败样本），
+> 以 judge_reason 前缀区分。all_filtered 测试用 veto_threshold=0.0001 确定性构造
+> （任一维 >0 即否决）。开发机全局 LANGSMITH_TRACING 导致图运行往外网上传失败
+> 噪音，且运行数据外发违反合规红线 → agent 包内显式关闭。
+> pyproject 增 langgraph>=0.2（实测装 1.2.20，py3.14 可用）。161 passed。
 
 ### T13 ☐ 自纠错：补充采集分支
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
