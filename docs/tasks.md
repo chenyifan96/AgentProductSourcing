@@ -198,18 +198,20 @@ AgentProductSourcing/
 >
 > 测试 23 项全过（TC-R1~R7 全覆盖 + 型号豁免 2 例），全套 138 绿。
 
-### T10 ☐ 机会评分与策略生成
+### T10 ☑ 机会评分与策略生成
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |
 |---|---|---|---|
 | FR-O1~O6 | T8, T9 | ① TDD（决策树）| 1h |
 
-- [ ] 四因子评分（因子独立落库）；囤货/代发/观察决策树；执行清单要素模板
-- [ ] 先行测试：
+- [x] 四因子评分（因子独立落库）；囤货/代发/观察决策树；执行清单要素模板
+- [x] 先行测试：
   - `test_strategy_stockpile`：月销 300/CV 0.2/R_seller 0.3 三条件全满足→囤货+首批量=周销×2（FR-O3）
   - `test_strategy_dropship`：不满足囤货但 R_seller<0.5→代发+转囤货触发条件（FR-O4）
   - `test_strategy_watch`：R_seller≥0.5→观察+不介入理由（FR-O5）
   - `test_score_factor_persisted`：四因子独立可取回（FR-O1，NFR-1）
   - `test_plan_checklist_elements`：清单六要素齐全（FR-O6）
+
+> 完成注记（2026-11-07）：`src/scoring/engine.py` OpportunityScorer——score = norm_margin(毛利率/0.35 封顶) × risk_free(1−风险) × demand(log10(1+月销)/3) × (1−competition_penalty(在售卖家/20 夹 0.5))，四因子+竞争数独立落库 score_factors（NFR-1 下钻）；rank 降序 Top-N。决策树阈值按测试计划 TC-O3-01/02 校准为含边界（月销 ≥300/CV ≤0.2/R_seller ≤0.3 → 囤货，首批=周销×2、预算=首批×采购价；代发线严格 <0.5，TC-O5-01 0.5 即观察），三策略均产出六要素执行清单（采购入口/上架定价/首批量/首批预算/监控点/复测条件），观察名单带不介入理由，风险档案不完整保守入观察。配置新增 scoring 段；Opportunity 增 strategy_detail 字段（models/storage 同步迁移）。方案卡片 LLM 展开留待报告任务，本任务为结构化数据底座。全链路真实数据验证：310 同款对 → 否决后 248 机会 → 评分/策略/清单正常产出。测试 11 项全过（TC-O1-01/02/03、O3-01/02、O4-01、O5-01、O6-01 全覆盖），全套 149 绿。
 
 ### T11 ☐ 匹配质量评测报告
 | 覆盖 FR | 依赖 | 测试策略 | 预估 |

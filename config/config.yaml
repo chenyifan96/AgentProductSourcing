@@ -46,6 +46,12 @@ strategy:                               # FR-O3/O4/O5：策略决策树
   dropship:
     seller_risk_max: 0.5
 
+scoring:                                # FR-O1：机会综合评分四因子
+  margin_cap: 0.35                      # 毛利率 35% 封顶归一
+  demand_log_base: 3                    # log10(1+月销)/3 对数归一
+  competition_scale: 20                 # 同款在售卖家数 / 20
+  competition_penalty_max: 0.5          # 竞争惩罚上限
+
 agent:                                  # FR-W 组：编排
   max_recollect: 2                       # FR-W2：补充采集预算
   llm_retry: 2                           # FR-W5：LLM 失败重试上限

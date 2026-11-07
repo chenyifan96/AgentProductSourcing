@@ -92,6 +92,7 @@ class Opportunity:
     risk_detail: dict = field(default_factory=dict)  # {brand:{score,evidence}, price:{...}, seller:{...}, grade}
     score: float = 0.0  # 综合评分（FR-O1）
     score_factors: dict = field(default_factory=dict)  # norm_margin/demand/risk_free/competition 四因子落库
+    strategy_detail: dict = field(default_factory=dict)  # T10 决策树输出：首批量/预算/六要素清单/不介入理由
     strategy: str = ""  # stockpile | dropship | watch
     plan_md: str | None = None  # 方案卡片（FR-O6）
     created_at: str = ""

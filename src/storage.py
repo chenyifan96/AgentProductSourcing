@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS opportunity (
   risk_detail        TEXT,
   score              REAL,
   score_factors      TEXT,
+  strategy_detail    TEXT,
   strategy           TEXT,
   plan_md            TEXT,
   created_at         TIMESTAMP
@@ -81,10 +82,11 @@ class Storage:
 
     def init_schema(self) -> None:
         self.conn.executescript(_SCHEMA)
-        # 轻量迁移：T8 起 opportunity 增加 profit_detail（老库补列，幂等）
+        # 轻量迁移：T8 profit_detail / T10 strategy_detail（老库补列，幂等）
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(opportunity)")}
-        if "profit_detail" not in cols:
-            self.conn.execute("ALTER TABLE opportunity ADD COLUMN profit_detail TEXT")
+        for col in ("profit_detail", "strategy_detail"):
+            if col not in cols:
+                self.conn.execute(f"ALTER TABLE opportunity ADD COLUMN {col} TEXT")
         self.conn.commit()
 
     # ---------- product ----------
@@ -185,8 +187,9 @@ class Storage:
                                             est_monthly_sales, est_monthly_profit,
                                             profit_detail,
                                             risk_score, risk_detail, score, score_factors,
+                                            strategy_detail,
                                             strategy, plan_md, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(opp_id) DO UPDATE SET
                      pair_id=excluded.pair_id, src_product_id=excluded.src_product_id,
                      dst_product_id=excluded.dst_product_id, sell_price=excluded.sell_price,
@@ -197,6 +200,7 @@ class Storage:
                      profit_detail=excluded.profit_detail,
                      risk_score=excluded.risk_score, risk_detail=excluded.risk_detail,
                      score=excluded.score, score_factors=excluded.score_factors,
+                     strategy_detail=excluded.strategy_detail,
                      strategy=excluded.strategy, plan_md=excluded.plan_md,
                      created_at=excluded.created_at""",
                 (o.opp_id, o.pair_id, o.src_product_id, o.dst_product_id,
@@ -205,6 +209,7 @@ class Storage:
                  o.gross_profit, o.margin, o.est_monthly_sales, o.est_monthly_profit,
                  _dumps(o.profit_detail),
                  o.risk_score, _dumps(o.risk_detail), o.score, _dumps(o.score_factors),
+                 _dumps(o.strategy_detail),
                  o.strategy, o.plan_md, o.created_at),
             )
         self.conn.commit()
@@ -232,6 +237,7 @@ class Storage:
             profit_detail=_loads(r["profit_detail"]) or {},
             risk_score=r["risk_score"], risk_detail=_loads(r["risk_detail"]) or {},
             score=r["score"], score_factors=_loads(r["score_factors"]) or {},
+            strategy_detail=_loads(r["strategy_detail"]) or {},
             strategy=r["strategy"] or "", plan_md=r["plan_md"],
             created_at=r["created_at"] or "",
         )
